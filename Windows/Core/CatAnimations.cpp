@@ -1303,6 +1303,31 @@ CatPose blend(const CatPose& a, const CatPose& b, double weight) {
     return CatPose::lerp(a, b, w);
 }
 
+double applyYarnPlay(CatPose& pose, double seconds) {
+    // Settle on the haunches first. One paw guides the ball across while the
+    // other lifts clear on its return arc, then they trade roles.
+    const double phase = tau * (seconds - .24) / 1.16;
+    const double swing = std::sin(phase);
+    const double travel = 7.5 * swing;
+    const auto paw = [&](double side) {
+        const double lift = std::max(0., side * std::cos(phase));
+        return CatPose::LegTarget{side * 14 + travel, 2 + 9 * lift, 30 - 9 * lift, .32 * lift};
+    };
+    CatPose play = pose;
+    play.legFL = paw(1);
+    play.legFR = paw(-1);
+    play.head.x += 2 * swing;
+    play.head.y -= 3 + std::cos(phase * 2);
+    play.head.yaw = .13 * swing;
+    play.head.pitch = .32;
+    play.head.roll = -.08 * swing;
+    play.eyes.lookX = .6 * swing;
+    play.eyes.lookY = -.8;
+    const double weight = clamp((seconds - .20) / .18, 0., 1.);
+    pose = blend(pose, play, weight);
+    return travel * weight;
+}
+
 /// Subtle stand-up perk-up anticipation when exiting Sit on a micro-move.
 CatPose evaluateSitStandUpAnticipation(double weight) {
     const double w = clamp(weight, 0.0, 1.0);

@@ -112,6 +112,7 @@ void CatStateMachine::rebaseScreen(Point anchor, double oldToNewScale) {
     rebase(targetPosition);
     rebase(pointerPosition);
     rebase(previousPointerPosition);
+    if (yarnTarget) rebase(*yarnTarget);
     rebase(restAnchorPointer);
     rebase(sitAnchorPointer);
     rebase(leftDownPointer);
@@ -310,11 +311,52 @@ void CatStateMachine::triggerManualClip(CatClip clip) {
     }
 }
 
+void CatStateMachine::setYarnTarget(std::optional<Point> center, bool held) {
+    const bool switching = center.has_value() != yarnTarget.has_value();
+    yarnTarget = center;
+    yarnHeld = held;
+    if (!switching) return;
+
+    triggerManualClip(CatClip::idle);
+    pendingCues.clear();
+    motionSamples.clear();
+    previousPointerPosition = pointerPosition;
+    perchState = {};
+    smoothedPointerSpeed = currentChaseSpeed = runMomentumHold = 0;
+    isRunningMode = isLeftMouseDown = false;
+    prevGroundPos.reset();
+    resetFootTrackers();
+}
+
+CatFrameSnapshot CatStateMachine::tickYarn(double dt) {
+    // Approach the seated body center, not the moving ball between the paws.
+    const Point offset = CatProjection::screenOffsetFromCenter({0, 7, 34}, 0, pixelsPerUnit);
+    targetPosition = {yarnTarget->x - offset.x, yarnTarget->y - offset.y};
+    const double dx = targetPosition.x - position.x, dy = targetPosition.y - position.y;
+    const double distance = std::hypot(dx, dy);
+    const double step = std::min(distance, clampRange(distance * 12, 90, 1150) * dt);
+    if (step == distance) position = targetPosition;
+    else {
+        position.x += dx * step / distance;
+        position.y += dy * step / distance;
+    }
+    targetYaw = distance > 24 ? std::atan2(dx, -dy) : 0;
+    yaw = wrapAngle(yaw + shortestAngleDelta(yaw, targetYaw) * (1 - std::exp(-16 * dt)));
+    const CatClip next = distance > step ? CatClip::run : (yarnHeld ? CatClip::idle : CatClip::sit);
+    if (next != currentClip) switchClip(next, next == CatClip::sit ? .25 : .10);
+    clipTime += dt * (next == CatClip::run ? 1.55 : 1.0);
+    const double progress = std::fmod(clipTime / duration(next), 1.0);
+    CatPose pose = CatAnimations::evaluate(next, progress, yaw, clock);
+    const double travel = next == CatClip::sit ? CatAnimations::applyYarnPlay(pose, clipTime) : 0;
+    return {position, yaw, next, progress, blendPose(pose, dt), {}, travel * CatProjection::rigScale(pixelsPerUnit)};
+}
+
 // MARK: - Per-Frame Tick
 
 CatFrameSnapshot CatStateMachine::tick(double rawDt) {
     const double dt = std::min(std::max(rawDt, 1.0 / 240.0), 0.05);
     clock += dt;
+    if (yarnTarget) return tickYarn(dt);
     shakeCooldown = std::max(0.0, shakeCooldown - dt);
     volumeMeowCooldown = std::max(0.0, volumeMeowCooldown - dt);
     scrollSoundCooldown = std::max(0.0, scrollSoundCooldown - dt);
@@ -808,14 +850,7 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
         rawPose.root.roll += runBankRoll;
     }
 
-    if (blendProgress < 1.0) {
-        blendProgress = std::min(1.0, blendProgress + dt / std::max(0.02, activeBlendDuration));
-    }
-    // Smooth C2 quintic easing for silky Sit / Idle / Walk transitions (matches `controller.js` `lV`)
-    const double easedBlend = smoothQuintic(blendProgress);
-    CatPose finalPose = CatAnimations::blend(previousPose, rawPose, easedBlend);
-    // Store pre-overlay pose for future blend transitions
-    lastEvaluatedPose = finalPose;
+    CatPose finalPose = blendPose(rawPose, dt);
 
     // Layer 5: Subtle cursor gaze + tail turn follow-through (`MA()` in `controller.js`)
     applyGazeAndInertia(finalPose, dt, curGround, instantYawRate);
@@ -839,6 +874,12 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
 }
 
 // MARK: - Helpers
+
+CatPose CatStateMachine::blendPose(const CatPose& pose, double dt) {
+    blendProgress = std::min(1.0, blendProgress + dt / std::max(0.02, activeBlendDuration));
+    lastEvaluatedPose = CatAnimations::blend(previousPose, pose, smoothQuintic(blendProgress));
+    return lastEvaluatedPose;
+}
 
 Point CatStateMachine::computeAlignedBodyCenter(Point pointer, CatClip clip, double yaw, CursorFollowMode followMode, double pixelsPerUnit) {
     const Vec3 anchor3D = CatProjection::pawContactAnchor(clip);

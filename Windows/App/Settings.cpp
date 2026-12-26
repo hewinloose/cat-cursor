@@ -202,6 +202,7 @@ bool parseBoolStrict(std::string_view s, bool& out) {
 
 void parseIni(std::string_view text, Settings& settings) {
     stripUtf8Bom(text);
+    std::optional<int> yarnX, yarnY;
     size_t pos = 0;
     while (pos < text.size()) {
         size_t end = text.find('\n', pos);
@@ -235,8 +236,13 @@ void parseIni(std::string_view text, Settings& settings) {
             if (parseBoolStrict(value, flag)) settings.reactToVolume = flag;
         } else if (equalsIgnoreCase(key, "rest")) {
             if (parseBoolStrict(value, flag)) settings.rest = flag;
+        } else if (equalsIgnoreCase(key, "yarnX")) {
+            if (parseIntStrict(value, number)) yarnX = number;
+        } else if (equalsIgnoreCase(key, "yarnY")) {
+            if (parseIntStrict(value, number)) yarnY = number;
         }
     }
+    if (yarnX && yarnY) settings.yarnSpot = Point{double(*yarnX), double(*yarnY)};
 }
 
 std::string serialize(const Settings& settings) {
@@ -254,6 +260,10 @@ std::string serialize(const Settings& settings) {
     out += "wheel=" + std::string(boolText(settings.wheel)) + "\n";
     out += "reactToVolume=" + std::string(boolText(settings.reactToVolume)) + "\n";
     out += "rest=" + std::string(boolText(settings.rest)) + "\n";
+    if (settings.yarnSpot) {
+        out += "yarnX=" + std::to_string(std::lround(settings.yarnSpot->x)) + "\n";
+        out += "yarnY=" + std::to_string(std::lround(settings.yarnSpot->y)) + "\n";
+    }
     return out;
 }
 

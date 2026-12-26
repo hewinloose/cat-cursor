@@ -1,6 +1,7 @@
 #include "Panel.h"
 #include "Audio.h"
 #include "DesktopInput.h"
+#include "YarnWindow.h"
 #include "../Graphics/Bitmap.h"
 #include <commctrl.h>
 #include <shellapi.h>
@@ -22,8 +23,8 @@ struct Screen {
     Point origin{};
     Point logical(POINT p)const{return {origin.x+p.x/dpi,origin.y-p.y/dpi};}
     POINT physical(Point p)const{return {lround((p.x-origin.x)*dpi),lround((origin.y-p.y)*dpi)};}
-    Point pointer(){
-        POINT p{};GetCursorPos(&p);auto m=MonitorFromPoint(p,MONITOR_DEFAULTTONEAREST);
+    Point pointer(std::optional<POINT> focus={}){
+        POINT p{};GetCursorPos(&p);auto m=MonitorFromPoint(focus.value_or(p),MONITOR_DEFAULTTONEAREST);
         if(m!=monitor){
             auto before=logical(p);monitor=m;UINT x=96,y=96;
             if(SUCCEEDED(GetDpiForMonitor(m,MDT_EFFECTIVE_DPI,&x,&y))&&x)dpi=x/96.;
@@ -40,13 +41,15 @@ class Desktop {
     bool paused=false,menuOpen=false,hotkey=false;
     LeftButtonInput left;
     Settings settings=Settings::load();
+    YarnWindow yarn{settings};
+    bool yarnHotkey=false;
     Screen screen;
     CatStateMachine brain{screen.pointer(),config(),mode(),ppu()};
     WheelInput wheel;
     DesktopDemo demo;
     Point pointer(){
         const double oldDpi=screen.dpi;
-        auto p=screen.pointer();
+        auto p=screen.pointer(yarn.active()?std::optional{yarn.target()}:std::nullopt);
         if(oldDpi!=screen.dpi)brain.rebaseScreen(p,oldDpi/screen.dpi);
         return p;
     }
@@ -67,19 +70,34 @@ class Desktop {
     void release(){left.release(brain);}
     void toggle(){
         paused=!paused;release();notify(NIM_MODIFY);
-        if(paused){KillTimer(host,1);ShowWindow(overlay,SW_HIDE);ShowWindow(dot,SW_HIDE);audio.stop();}
+        if(paused){KillTimer(host,1);ShowWindow(overlay,SW_HIDE);ShowWindow(dot,SW_HIDE);yarn.hide(false);audio.stop();}
         else{
             float v=0;bool mute=false;audio.volumeChanged(v,mute);
             last=Clock::now();SetTimer(host,1,16,nullptr);
         }
     }
-    void play(CatClip clip){if(paused)toggle();release();demo.start(brain,clip);}
+    void stopYarn(){
+        if(!yarn.active())return;
+        yarn.hide(true);
+        brain.updatePointer(pointer(),mode(),ppu());
+        brain.setYarnTarget(std::nullopt);
+    }
+    void toggleYarn(){
+        if(paused)toggle();
+        if(yarn.active()){stopYarn();return;}
+        release();demo.cancel();
+        ShowWindow(dot,SW_HIDE);
+        yarn.start();
+    }
+    void play(CatClip clip){if(paused)toggle();stopYarn();release();demo.start(brain,clip);}
     void showPanel(){
         release();
         if(!panel)panel=std::make_unique<Panel>(settings,[this]{
             brain.config=config();if(!settings.audio)audio.stop();settings.save();
+            if(yarn.active())yarn.fit();
         },[this](CatClip clip){play(clip);},[this](float level){
             if(paused)toggle();
+            stopYarn();
             demo.cancel();
             brain.handleVolumeChange(level,level<=.01f);
         },[this](CatSoundCue cue){
@@ -91,6 +109,8 @@ class Desktop {
         release();menuOpen=true;HMENU root=CreatePopupMenu(),actions=CreatePopupMenu();
         AppendMenuW(root,MF_STRING,1,L"设置与动作…");
         AppendMenuW(root,MF_STRING,2,paused?(hotkey?L"继续陪伴\tCtrl+Alt+P":L"继续陪伴"):(hotkey?L"暂停陪伴\tCtrl+Alt+P":L"暂停陪伴"));
+        AppendMenuW(root,MF_STRING,4,yarn.active()?(yarnHotkey?L"回到鼠标\tCtrl+Alt+Y":L"回到鼠标"):
+                                                   (yarnHotkey?L"玩毛线球\tCtrl+Alt+Y":L"玩毛线球"));
         for(auto clip:{CatClip::meow,CatClip::purrAndTurn,CatClip::spinAndFall,CatClip::stretch,CatClip::roll,CatClip::sleep})
             AppendMenuW(actions,MF_STRING,10+int(clip),clipNames[int(clip)]);
         AppendMenuW(root,MF_POPUP,reinterpret_cast<UINT_PTR>(actions),L"逗猫");
@@ -99,10 +119,11 @@ class Desktop {
         int cmd=TrackPopupMenu(root,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,host,nullptr);
         DestroyMenu(root);menuOpen=false;PostMessageW(host,WM_NULL,0,0);
         if(cmd==1)showPanel();else if(cmd==2)toggle();else if(cmd==3)PostQuitMessage(0);
+        else if(cmd==4)toggleYarn();
         else if(cmd>=10&&cmd<27)play(CatClip(cmd-10));
     }
     void input(HRAWINPUT handle){
-        if(paused||menuOpen)return;
+        if(paused||menuOpen||yarn.active())return;
         RAWINPUT raw{};UINT size=sizeof(raw);
         if(GetRawInputData(handle,RID_INPUT,&raw,&size,sizeof(RAWINPUTHEADER))==UINT(-1)||raw.header.dwType!=RIM_TYPEMOUSE)return;
         auto& m=raw.data.mouse;auto flags=m.usButtonFlags;
@@ -141,12 +162,14 @@ class Desktop {
     void tick(){
         if(paused)return;
         auto now=Clock::now();double dt=std::chrono::duration<double>(now-last).count();last=now;
+        if(yarn.active())yarn.update();
         auto p=pointer();
         if((left.down||brain.isDragging)&&!(GetAsyncKeyState(VK_LBUTTON)&0x8000))release();
         brain.updatePointer(p,mode(),ppu());
+        if(yarn.active())brain.setYarnTarget(screen.logical(yarn.target()),yarn.dragging());
         if(now-lastVolume>=std::chrono::milliseconds(100)){
             lastVolume=now;float v=0;bool mute=false;
-            if(audio.volumeChanged(v,mute)&&settings.reactToVolume){demo.cancel();brain.handleVolumeChange(v,mute);}
+            if(audio.volumeChanged(v,mute)&&settings.reactToVolume&&!yarn.active()){demo.cancel();brain.handleVolumeChange(v,mute);}
             CURSORINFO info{};info.cbSize=sizeof(info);
             brain.setSystemBusy(GetCursorInfo(&info)&&(info.hCursor==LoadCursorW(nullptr,IDC_WAIT)||info.hCursor==LoadCursorW(nullptr,IDC_APPSTARTING)));
         }
@@ -157,7 +180,10 @@ class Desktop {
         int size=2*int(ceil(130*std::max(.75,settings.size/100.)*screen.dpi));
         auto rt=catImage.begin(size,size);
         drawCat(rt,D2D1::RectF(0,0,float(size),float(size)),frame.pose,frame.yaw,ppu()*screen.dpi,{coat});
-        catImage.end();catImage.present(overlay,screen.physical(frame.position));pointerDot(p);lastPointer=p;
+        catImage.end();catImage.present(overlay,screen.physical(frame.position));
+        if(yarn.active())yarn.draw(ppu()*screen.dpi,frame.yarnOffsetX*screen.dpi);
+        else pointerDot(p);
+        lastPointer=p;
     }
     static LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
         if(msg==WM_NCCREATE)SetWindowLongPtrW(wnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams));
@@ -166,12 +192,15 @@ class Desktop {
             if(msg==self->taskbar){self->notify(NIM_ADD);return 0;}
             switch(msg){
             case WM_TIMER:if(wp==1)self->tick();return 0;
-            case WM_HOTKEY:if(wp==1)self->toggle();return 0;
+            case WM_HOTKEY:if(wp==1)self->toggle();else if(wp==2)self->toggleYarn();return 0;
             case WM_INPUT:self->input(reinterpret_cast<HRAWINPUT>(lp));break;
             case openSettings:self->showPanel();return 0;
             case trayEvent:
                 if(lp==WM_LBUTTONUP)self->showPanel();else if(lp==WM_RBUTTONUP)self->menu();return 0;
-            case WM_DISPLAYCHANGE:self->screen.monitor=nullptr;break;
+            case WM_DISPLAYCHANGE:case WM_SETTINGCHANGE:
+                self->screen.monitor=nullptr;
+                if(self->yarn.active())self->yarn.fit();
+                break;
             case WM_CLOSE:PostQuitMessage(0);return 0;
             }
         }catch(...){PostQuitMessage(1);return 0;}
@@ -188,6 +217,7 @@ public:
         tray.cbSize=sizeof(tray);tray.hWnd=host;tray.uID=1;tray.uFlags=NIF_TIP|NIF_MESSAGE|NIF_ICON;
         tray.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(1));tray.uCallbackMessage=trayEvent;notify(NIM_ADD);
         hotkey=RegisterHotKey(host,1,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,'P');
+        yarnHotkey=RegisterHotKey(host,2,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,'Y');
         RAWINPUTDEVICE mouse{1,2,RIDEV_INPUTSINK,host};
         if(!RegisterRawInputDevices(&mouse,1,sizeof(mouse)))throw std::runtime_error("Raw Input initialization failed");
         last=Clock::now();SetTimer(host,1,16,nullptr);
@@ -199,7 +229,7 @@ public:
         return int(msg.wParam);
     }
     ~Desktop(){
-        if(host){KillTimer(host,1);UnregisterHotKey(host,1);notify(NIM_DELETE);}
+        if(host){KillTimer(host,1);UnregisterHotKey(host,1);UnregisterHotKey(host,2);notify(NIM_DELETE);}
         panel.reset();if(dot)DestroyWindow(dot);if(overlay)DestroyWindow(overlay);if(host)DestroyWindow(host);
     }
 };

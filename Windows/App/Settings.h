@@ -1,9 +1,11 @@
 #pragma once
 #include "../Core/CatTypes.h"
+#include <optional>
 namespace cat {
 struct Settings {
     int coat=0,size=100,dot=1,volume=65;
     bool companion=false,audio=true,shake=true,wheel=true,reactToVolume=true,rest=true;
+    std::optional<Point> yarnSpot; // Physical desktop pixels; unset uses the current work area's bottom right.
     static Settings load();
     void save() const;
 };

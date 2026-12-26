@@ -12,6 +12,53 @@ static bool near(double a,double b){return std::abs(a-b)<1e-6;}
 static bool has(const CatFrameSnapshot& snap,CatSoundCue::Kind cue){
     return std::any_of(snap.soundCues.begin(),snap.soundCues.end(),[cue](auto c){return c.kind==cue;});
 }
+static void checkYarnPaws(){
+    for(double scale:{27.6,46.,73.6}){
+        CatStateMachine cat({}, {}, CursorFollowMode::onPointer,scale);
+        cat.setYarnTarget(Point{300,150});
+        for(int i=0;i<90;i++)cat.tick(dt);
+        bool left=false,right=false;
+        for(int i=0;i<120;i++){
+            auto f=cat.tick(dt);
+            assert(f.clip==C::sit&&near(f.pose.pelvis.y,14));
+            auto rig=CatRigSolver::solve(f.pose);
+            auto l=CatProjection::screenOffsetFromCenter(rig.legFL.foot,f.yaw,scale);
+            auto r=CatProjection::screenOffsetFromCenter(rig.legFR.foot,f.yaw,scale);
+            // Each front paw takes a turn crossing inward, within reach of the rolling ball.
+            auto touches=[&](Point paw){return std::hypot(paw.x-f.yarnOffsetX,f.position.y+paw.y-150)<.31*scale;};
+            left|=l.x<.19*scale&&r.x<-.26*scale&&f.yarnOffsetX<-.07*scale&&touches(l);
+            right|=r.x>-.19*scale&&l.x>.26*scale&&f.yarnOffsetX>.07*scale&&touches(r);
+        }
+        assert(left&&right);
+        cat.setYarnTarget(Point{300,150},true);
+        assert(cat.tick(dt).yarnOffsetX==0);
+    }
+}
+static void checkYarnChase(){
+    CatStateMachine cat({0,0},{},CursorFollowMode::companion,46);
+    cat.triggerManualClip(C::sleep);
+    const Point ball{900,-500};
+    cat.setYarnTarget(ball);
+    auto f=cat.tick(dt);
+    assert(f.clip==C::run&&f.position.x>0&&f.position.x<100);
+    for(int i=0;i<180;i++)f=cat.tick(dt);
+    assert(f.clip==C::sit&&near(f.position.x,900)&&f.position.y>-500&&f.position.y<-450);
+    auto seated=f.position;
+    for(int i=0;i<600;i++){
+        cat.updatePointerTarget({i%2?0.:600.,120});
+        f=cat.tick(dt);
+        assert(f.clip==C::sit&&f.position==seated&&f.soundCues.empty());
+    }
+    cat.setYarnTarget(Point{-250,200});
+    f=cat.tick(dt);
+    assert(f.clip==C::run&&f.position.x<900&&f.position.x>800);
+    for(int i=0;i<180;i++)f=cat.tick(dt);
+    assert(f.clip==C::sit&&near(f.position.x,-250));
+    cat.updatePointerTarget({600,120});
+    cat.setYarnTarget(std::nullopt);
+    for(int i=0;i<120;i++)f=cat.tick(dt);
+    assert(f.position.x>500&&f.clip!=C::spinAndFall);
+}
 static void checkDesktopInput(){
     CatStateMachine crossing({100,100});
     crossing.position={0,140};
@@ -352,6 +399,8 @@ int main(){
     assert(rest.currentClip==C::sleep);rest.updatePointerTarget({216,200});auto wake=rest.tick(dt);
     assert(wake.clip==C::wakeUp&&has(wake,CatSoundCue::wakeStretch));
     checkGait();checkGestures();checkLieDown();checkDesktopInput();
+    checkYarnChase();
+    checkYarnPaws();
     checkWheelTurns();checkPawPriority();checkShakeThresholds();
     checkPlantedActions();
     checkRestTiming();

@@ -27,6 +27,7 @@ struct CatFrameSnapshot {
     double progress = 0.0;
     CatPose pose;
     std::vector<CatSoundCue> soundCues;
+    double yarnOffsetX = 0; // Logical pixels relative to the saved play spot.
 };
 
 /// Real-time behavioral brain translating desktop cursor events, drags, teasing/shakes,
@@ -89,6 +90,8 @@ public:
     void updatePointer(Point pointer, CursorFollowMode followMode = CursorFollowMode::onPointer, double pixelsPerUnit = 34.0);
     /// Convenience alias keeping compatibility with simpler callers/tests.
     void updatePointerTarget(Point newTarget);
+    // A fixed play spot, independent of pointer motion and the companion offset.
+    void setYarnTarget(std::optional<Point> center, bool held = false);
     // Rebase stored desktop coordinates when crossing a per-monitor DPI boundary.
     void rebaseScreen(Point anchor, double oldToNewScale);
 
@@ -178,6 +181,8 @@ private:
     CursorFollowMode followMode = CursorFollowMode::onPointer;
     double pixelsPerUnit = 34.0;
     double clock = 0.0;
+    std::optional<Point> yarnTarget;
+    bool yarnHeld = false;
     Point previousPointerPosition;
 
     CatPose previousPose = CatPose::neutralStanding();
@@ -247,6 +252,8 @@ private:
     bool perchIs(PerchKind k) const { return perchState.kind == k; }
 
     Point effectiveOrbitCenter(Point pointer) const;
+    CatFrameSnapshot tickYarn(double dt);
+    CatPose blendPose(const CatPose& pose, double dt);
     void triggerClickAction(CatClip clip, float intensity);
     void startRoll(double direction);
     void advanceScrollRoll(double dt);
