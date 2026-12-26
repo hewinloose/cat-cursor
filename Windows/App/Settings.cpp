@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <string>
+#include <vector>
 #include <string_view>
 
 namespace cat {
@@ -366,9 +367,36 @@ bool Settings::launchAtStartupEnabled() const {
     HKEY key = nullptr;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, keyPath, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return false;
     DWORD type = 0, bytes = 0;
-    const LONG queried = RegQueryValueExW(key, valueName, nullptr, &type, nullptr, &bytes);
+    LONG queried = RegQueryValueExW(key, valueName, nullptr, &type, nullptr, &bytes);
+    if (queried != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ) || bytes < sizeof(wchar_t)) {
+        RegCloseKey(key);
+        return false;
+    }
+    std::vector<wchar_t> buffer(bytes / sizeof(wchar_t) + 1, L'\0');
+    queried = RegQueryValueExW(key, valueName, nullptr, &type, reinterpret_cast<BYTE*>(buffer.data()), &bytes);
     RegCloseKey(key);
-    return queried == ERROR_SUCCESS && (type == REG_SZ || type == REG_EXPAND_SZ) && bytes >= sizeof(wchar_t);
+    if (queried != ERROR_SUCCESS) return false;
+
+    std::wstring command(buffer.data());
+    if (type == REG_EXPAND_SZ) {
+        const DWORD required = ExpandEnvironmentStringsW(command.c_str(), nullptr, 0);
+        if (!required) return false;
+        std::wstring expanded(required, L'\0');
+        if (ExpandEnvironmentStringsW(command.c_str(), expanded.data(), required) != required) return false;
+        command = std::move(expanded);
+    }
+    if (command.empty()) return false;
+    std::wstring executable;
+    if (command.front() == L'"') {
+        const auto end = command.find(L'"', 1);
+        if (end == std::wstring::npos || end == 1) return false;
+        executable = command.substr(1, end - 1);
+    } else {
+        const auto end = command.find_first_of(L" \t");
+        executable = command.substr(0, end);
+    }
+    const DWORD attributes = GetFileAttributesW(executable.c_str());
+    return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
 }
 
 bool Settings::applyLaunchAtStartup(bool enabled) const {

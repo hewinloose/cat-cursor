@@ -50,11 +50,17 @@ static void checkSettings() {
                        L"CatCursor", RRF_RT_REG_SZ, nullptr, command, &bytes) == ERROR_SUCCESS);
     CHECK(GetModuleFileNameW(nullptr, exe, MAX_PATH));
     CHECK(command == std::wstring(L"\"") + exe + L"\"");
+    const wchar_t missing[] = L"\"C:\\CatCursor-tests\\missing.exe\"";
+    CHECK(RegSetKeyValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", L"CatCursor",
+                         REG_SZ, missing, sizeof(missing)) == ERROR_SUCCESS);
+    CHECK(!Settings::load().launchAtStartup);
+    CHECK(s.applyLaunchAtStartup(true) && Settings::load().launchAtStartup);
     s.rest = true;
     s.save();
     CHECK(Settings::load().launchAtStartup);
     CHECK(s.applyLaunchAtStartup(false) && !Settings::load().launchAtStartup);
 }
+
 
 static void checkPopup() {
     Settings s;
