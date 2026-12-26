@@ -26,6 +26,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
+          ref: "${{ inputs.tag || github.ref }}"
           fetch-depth: 0
 
       - name: Resolve release metadata
@@ -112,8 +113,6 @@ jobs:
           ## Cat Cursor $env:TAG
           - ${exe}: Windows 10/11 x64 portable application.
           - ${source}: macOS source code archive in 7z format. This release does not include a prebuilt macOS app.
-          - `$exe`: Windows 10/11 x64 portable application.
-          - `$source`: macOS source code archive in 7z format. This release does not include a prebuilt macOS app.
           - `SHA256SUMS.txt`: SHA-256 checksums for both files.
 
           The macOS source archive includes `macOS/`, its local `Shared/` package dependency, and the MIT license. Build instructions are in the archived README files.
@@ -121,10 +120,20 @@ jobs:
           $notes | Set-Content -Encoding utf8 dist/release-notes.md
           gh release view $env:TAG *> $null
           if ($LASTEXITCODE -eq 0) {
+            $keep = @($exe, $source, 'SHA256SUMS.txt')
+            $existing = gh release view $env:TAG --json assets --jq '.assets[].name'
+            if ($LASTEXITCODE -ne 0) { throw 'Could not list existing release assets.' }
+            foreach ($asset in $existing) {
+              if ($asset -notin $keep) {
+                gh release delete-asset $env:TAG $asset --yes
+                if ($LASTEXITCODE -ne 0) { throw "Could not remove obsolete release asset: $asset" }
+              }
+            }
             gh release upload $env:TAG "dist/$exe" "dist/$source" dist/SHA256SUMS.txt --clobber
             if ($LASTEXITCODE -ne 0) { throw 'Release asset upload failed.' }
             gh release edit $env:TAG --notes-file dist/release-notes.md
           } else {
             gh release create $env:TAG "dist/$exe" "dist/$source" dist/SHA256SUMS.txt --title "Cat Cursor $env:TAG" --notes-file dist/release-notes.md
+            if ($LASTEXITCODE -ne 0) { throw 'Release creation failed.' }
           }
           if ($LASTEXITCODE -ne 0) { throw 'GitHub Release publishing failed.' }

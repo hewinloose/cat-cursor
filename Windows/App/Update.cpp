@@ -48,8 +48,9 @@ AssetResult getAsset(const std::wstring& asset, std::ostream& out, size_t limit,
     DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
     DWORD status = 0, size = sizeof(status);
     if (!request || !WinHttpSetOption(request.get(), WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy)) ||
-        !WinHttpSendRequest(request.get(), nullptr, 0, nullptr, 0, 0, 0) ||
-        !WinHttpReceiveResponse(request.get(), nullptr)) return AssetResult::connectionFailed;
+        !WinHttpSendRequest(request.get(), nullptr, 0, nullptr, 0, 0, 0)) return AssetResult::connectionFailed;
+    if (stop.stop_requested()) return AssetResult::cancelled;
+    if (!WinHttpReceiveResponse(request.get(), nullptr)) return AssetResult::connectionFailed;
     if (!WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                              nullptr, &status, &size, nullptr)) return AssetResult::readFailed;
     if (status == 404) return AssetResult::missing;
@@ -172,6 +173,7 @@ UpdateCheckResult PendingUpdate::download(std::stop_token stop, const std::strin
     };
     std::ostringstream sums;
     const auto manifestResult = load(L"latest/download/SHA256SUMS.txt", sums, 65536);
+    if (manifestResult == UpdateCheckResult::downloadFailed) return UpdateCheckResult::manifestReadFailed;
     if (manifestResult != UpdateCheckResult::available) return manifestResult;
     auto manifest = inspectUpdateManifest(sums.str(), current);
     if (manifest.result != UpdateCheckResult::available) return manifest.result;

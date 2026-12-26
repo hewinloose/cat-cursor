@@ -12,7 +12,7 @@ struct UpdatePackage {
 };
 
 enum class UpdateCheckResult {
-    available, upToDate, localNewer, connectionFailed, missingManifest, missingPackage,
+    available, upToDate, localNewer, connectionFailed, missingManifest, missingPackage, manifestReadFailed,
     serverRejected, invalidManifest, downloadFailed, saveFailed, verificationFailed, failed, cancelled
 };
 enum class UpdateInstallResult { declined, verificationFailed, failed, installed };

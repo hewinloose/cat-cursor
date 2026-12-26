@@ -62,6 +62,9 @@ static void checkUpdate(const fs::path& dir) {
     info.clear();
     CHECK(check() == Check::invalidManifest);
     info = sums;
+    manifest = {200, true};
+    CHECK(check() == Check::manifestReadFailed);
+    manifest = {200};
     binary = {404};
     CHECK(check() == Check::missingPackage);
     binary = {200, true};

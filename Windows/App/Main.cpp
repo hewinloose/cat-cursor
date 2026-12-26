@@ -152,6 +152,7 @@ class Desktop {
                 case UpdateCheckResult::serverRejected: message=L"GitHub 拒绝了更新请求，请稍后重试。"; break;
                 case UpdateCheckResult::invalidManifest: message=L"更新信息格式无效，请稍后重试。"; break;
                 case UpdateCheckResult::downloadFailed: message=L"更新包下载失败，请检查网络后重试。"; break;
+                case UpdateCheckResult::manifestReadFailed: message=L"更新清单读取失败，请稍后重试。"; break;
                 case UpdateCheckResult::saveFailed: message=L"更新包保存失败，请检查磁盘空间和权限后重试。"; break;
                 case UpdateCheckResult::verificationFailed: message=L"更新包校验失败，已取消安装。请稍后重试。"; break;
                 default: break;
@@ -167,8 +168,11 @@ class Desktop {
         const bool confirmed=MessageBoxW(owner,message.c_str(),manual?L"检查更新":L"Cat Cursor 自动更新",MB_YESNO|MB_ICONINFORMATION|MB_DEFBUTTON2)==IDYES;
         const auto installed=update->install(confirmed,manual,settings.autoUpdate);
         if(installed==UpdateInstallResult::installed)PostQuitMessage(0);
-        else if(installed==UpdateInstallResult::failed)
-            MessageBoxW(owner,L"安装失败，请从发布页手动更新。",L"Cat Cursor",MB_OK|MB_ICONWARNING);
+        if(installed==UpdateInstallResult::installed)PostQuitMessage(0);
+        else if(installed==UpdateInstallResult::failed||installed==UpdateInstallResult::verificationFailed){
+            const wchar_t* error=installed==UpdateInstallResult::verificationFailed?L"更新包校验失败，已取消安装。请重新检查更新。":L"安装失败，请从发布页手动更新。";
+            MessageBoxW(owner,error,L"Cat Cursor",MB_OK|MB_ICONWARNING);
+        }
     }
     void showPreferences(){
         if(!panel)return;
