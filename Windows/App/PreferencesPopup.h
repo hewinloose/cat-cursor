@@ -13,13 +13,15 @@ namespace cat {
 class PreferencesPopup {
 public:
     PreferencesPopup(Settings& settings, HWND owner, std::function<void()> updateChanged,
-                     std::function<bool(YarnShortcut)> bindYarn);
+                     std::function<void()> checkUpdate, std::function<bool(YarnShortcut)> bindYarn);
     ~PreferencesPopup();
 
     PreferencesPopup(const PreferencesPopup&) = delete;
     PreferencesPopup& operator=(const PreferencesPopup&) = delete;
 
     void show();
+    void setUpdateChecking(bool checking);
+    void setUpdateMessage(const wchar_t* message);
     HWND hwnd() const;
 
 private:

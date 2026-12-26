@@ -122,6 +122,8 @@ bool verifyUpdate(const std::wstring& path, const std::string& expected) {
     return true;
 }
 
+std::string currentVersion() { return CATCURSOR_VERSION; }
+
 PendingUpdate::~PendingUpdate() {
     if (!path.empty()) DeleteFileW(path.c_str());
 }

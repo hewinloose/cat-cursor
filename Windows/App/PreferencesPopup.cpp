@@ -8,6 +8,7 @@
 #endif
 
 #include <windows.h>
+#include "Update.h"
 #include "PanelTheme.h"
 #include "YarnShortcut.h"
 
@@ -21,25 +22,21 @@ namespace cat {
 namespace {
 constexpr wchar_t kClassName[] = L"CatCursorPreferencesPopup";
 using namespace panelTheme;
-constexpr int kWidth = 456, kHeight = 338;
-constexpr int kGeneralTop = 18, kShortcutTop = 158;
+constexpr int kWidth = 480, kHeight = 412;
+constexpr int kGeneralTop = 76, kShortcutTop = 172;
 constexpr DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
 constexpr DWORD exStyle = WS_EX_TOOLWINDOW | WS_EX_DLGMODALFRAME;
 enum : int {
-    ID_STARTUP = 201,
-    ID_UPDATE = 202,
-    ID_MODS = 203,
-    ID_KEY = 204,
-    ID_APPLY = 205,
-    ID_RESET = 206,
-    ID_CLOSE = 207
+    ID_STARTUP = 201, ID_UPDATE = 202, ID_MODS = 203, ID_KEY = 204,
+    ID_APPLY = 205, ID_RESET = 206, ID_CLOSE = 207,
+    ID_GENERAL = 208, ID_ABOUT = 209, ID_CHECK_UPDATE = 210
 };
 }
 
 struct PreferencesPopup::Impl {
+    HWND hwnd_ = nullptr;
     Settings& settings_;
     HWND owner_ = nullptr;
-    HWND hwnd_ = nullptr;
     HWND title_ = nullptr;
     HWND startup_ = nullptr;
     HWND update_ = nullptr;
@@ -52,16 +49,26 @@ struct PreferencesPopup::Impl {
     HWND reset_ = nullptr;
     HWND close_ = nullptr;
     HWND status_ = nullptr;
+    HWND generalTab_ = nullptr;
+    HWND aboutTab_ = nullptr;
+    HWND appName_ = nullptr;
+    HWND appVersion_ = nullptr;
+    HWND appLicense_ = nullptr;
+    HWND appTagline_ = nullptr;
+    HWND checkUpdate_ = nullptr;
+    HWND updateStatus_ = nullptr;
     HFONT font_ = nullptr, heading_ = nullptr, small_ = nullptr;
     HBRUSH paper_ = CreateSolidBrush(kGdiPaper);
     UINT dpi_ = 96;
-    bool bound_ = false, warning_ = false;
+    bool bound_ = false, warning_ = false, checkingUpdate_ = false, aboutPage_ = false;
     std::function<void()> updateChanged_;
+    std::function<void()> checkUpdateCallback_;
     std::function<bool(YarnShortcut)> bindYarn_;
 
     Impl(Settings& settings, HWND owner, std::function<void()> updateChanged,
-         std::function<bool(YarnShortcut)> bindYarn)
-        : settings_(settings), owner_(owner), updateChanged_(std::move(updateChanged)), bindYarn_(std::move(bindYarn)) {
+         std::function<void()> checkUpdate, std::function<bool(YarnShortcut)> bindYarn)
+        : settings_(settings), owner_(owner), updateChanged_(std::move(updateChanged)),
+          checkUpdateCallback_(std::move(checkUpdate)), bindYarn_(std::move(bindYarn)) {
         create();
     }
 
@@ -122,15 +129,12 @@ struct PreferencesPopup::Impl {
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
         wc.lpszClassName = kClassName;
         RegisterClassW(&wc);
-
         hwnd_ = CreateWindowExW(exStyle, kClassName, L"Cat Cursor · 偏好设置", style,
                                 0, 0, kWidth, kHeight, owner_, nullptr, instance, this);
         if (!hwnd_) return;
 
-        title_ = makeStatic(L"启动与更新", SS_LEFT | SS_CENTERIMAGE);
+        title_ = makeStatic(L"启动与快捷键", SS_LEFT | SS_CENTERIMAGE);
         startup_ = makeCheck(ID_STARTUP, L"开机自动启动");
-        update_ = makeCheck(ID_UPDATE, L"自动更新");
-        updateHint_ = makeStatic(L"启动时检查并下载新版本，确认后才会重启安装。", SS_CENTERIMAGE);
         yarnTitle_ = makeStatic(L"玩毛线球快捷键", SS_LEFT | SS_CENTERIMAGE);
         mods_ = makeCombo(ID_MODS);
         for (auto choice : yarnModifiers)
@@ -143,8 +147,33 @@ struct PreferencesPopup::Impl {
         }
         apply_ = makeButton(ID_APPLY, L"应用");
         reset_ = makeButton(ID_RESET, L"恢复默认");
-        close_ = makeButton(ID_CLOSE, L"关闭");
         status_ = makeStatic(L"", SS_LEFT | SS_CENTERIMAGE);
+        generalTab_ = makeButton(ID_GENERAL, L"通用");
+        aboutTab_ = makeButton(ID_ABOUT, L"关于");
+        update_ = makeCheck(ID_UPDATE, L"自动检查并安装更新");
+        updateHint_ = makeStatic(L"启动时在后台检查更新，安装前会向你确认。", SS_CENTERIMAGE);
+        appName_ = makeStatic(L"Cat Cursor", SS_CENTER | SS_CENTERIMAGE);
+        appVersion_ = makeStatic(L"", SS_CENTER | SS_CENTERIMAGE);
+        appLicense_ = makeStatic(L"MIT License", SS_CENTER | SS_CENTERIMAGE);
+        appTagline_ = makeStatic(L"轻巧的桌面猫咪伴侣", SS_CENTER | SS_CENTERIMAGE);
+        checkUpdate_ = makeButton(ID_CHECK_UPDATE, L"检查更新");
+        updateStatus_ = makeStatic(L"", SS_CENTER | SS_CENTERIMAGE);
+        close_ = makeButton(ID_CLOSE, L"关闭");
+
+        const std::string version = currentVersion();
+        std::wstring wideVersion = L"v";
+        wideVersion.append(version.begin(), version.end());
+        SetWindowTextW(appVersion_, wideVersion.c_str());
+        showPage(false);
+    }
+
+    void showPage(bool about) {
+        aboutPage_ = about;
+        for (HWND control : {title_, startup_, yarnTitle_, mods_, plus_, key_, apply_, reset_, status_})
+            if (control) ShowWindow(control, about ? SW_HIDE : SW_SHOW);
+        for (HWND control : {update_, updateHint_, appName_, appVersion_, appLicense_, appTagline_, checkUpdate_, updateStatus_})
+            if (control) ShowWindow(control, about ? SW_SHOW : SW_HIDE);
+        InvalidateRect(hwnd_, nullptr, TRUE);
     }
 
     int px(int n) const { return MulDiv(n, dpi_, 96); }
@@ -169,22 +198,30 @@ struct PreferencesPopup::Impl {
                                OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, kFontFace);
         };
         HFONT body = makeFont(13, FW_NORMAL), heading = makeFont(14, FW_BOLD), small = makeFont(12, FW_NORMAL);
-        auto place = [&](HWND control, int x, int y, int width, int height, HFONT font) {
+        auto place = [&](HWND control, int cx, int cy, int width, int height, HFONT font) {
             SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
-            MoveWindow(control, px(x), px(y), px(width), px(height), FALSE);
+            MoveWindow(control, px(cx), px(cy), px(width), px(height), FALSE);
         };
-        place(title_, 25, kGeneralTop, 380, 20, heading);
-        place(startup_, 40, 56, 376, 24, body);
-        place(update_, 40, 94, 376, 24, body);
-        place(updateHint_, 60, 119, 356, 18, small);
-        place(yarnTitle_, 25, kShortcutTop, 380, 20, heading);
-        place(mods_, 40, 205, 138, 195, body);
-        place(plus_, 180, 202, 20, 30, body);
-        place(key_, 202, 205, 60, 220, body);
-        place(apply_, 274, 202, 56, 30, body);
-        place(reset_, 338, 202, 78, 30, body);
-        place(status_, 40, 239, 376, 20, small);
-        place(close_, 354, 288, 78, 30, body);
+        place(generalTab_, 24, 16, 92, 34, body);
+        place(aboutTab_, 122, 16, 92, 34, body);
+        place(title_, 38, kGeneralTop, 380, 20, heading);
+        place(startup_, 44, 112, 380, 28, body);
+        place(yarnTitle_, 38, kShortcutTop, 380, 20, heading);
+        place(mods_, 44, 210, 138, 195, body);
+        place(plus_, 184, 207, 20, 30, body);
+        place(key_, 206, 210, 60, 220, body);
+        place(apply_, 278, 207, 58, 30, body);
+        place(reset_, 344, 207, 80, 30, body);
+        place(status_, 44, 246, 380, 20, small);
+        place(appName_, 44, 158, 392, 30, heading);
+        place(appVersion_, 44, 192, 392, 24, body);
+        place(appLicense_, 44, 220, 392, 20, small);
+        place(appTagline_, 44, 245, 392, 22, body);
+        place(update_, 48, 278, 384, 24, body);
+        place(updateHint_, 62, 303, 370, 18, small);
+        place(updateStatus_, 44, 326, 392, 20, small);
+        place(checkUpdate_, 145, 352, 190, 34, body);
+        place(close_, 354, 352, 78, 34, body);
         if (font_) DeleteObject(font_);
         if (heading_) DeleteObject(heading_);
         if (small_) DeleteObject(small_);
@@ -203,17 +240,13 @@ struct PreferencesPopup::Impl {
         SelectObject(dc, GetStockObject(DC_PEN));
         SetDCPenColor(dc, kGdiLine);
         SetDCBrushColor(dc, kGdiWhite);
-        for (int top : {kGeneralTop, kShortcutTop}) {
-            const int bottom = top == kGeneralTop ? 146 : 270;
-            RoundRect(dc, px(24), px(top + 28), px(kWidth - 24), px(bottom), px(22), px(22));
-        }
-        SetDCBrushColor(dc, kGdiLine);
-        RECT divider{px(40), px(87), px(kWidth - 40), px(88)};
-        FillRect(dc, &divider, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+        RoundRect(dc, px(24), px(60), px(kWidth - 24), px(kHeight - 16), px(22), px(22));
         SetDCBrushColor(dc, kGdiAmber);
-        for (int top : {kGeneralTop, kShortcutTop}) {
-            RECT accent{px(16), px(top + 3), px(19), px(top + 17)};
-            FillRect(dc, &accent, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+        RECT accent{px(16), px(20), px(19), px(40)};
+        FillRect(dc, &accent, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
+        if (aboutPage_) {
+            HICON icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1));
+            if (icon) DrawIconEx(dc, px((kWidth - 72) / 2), px(76), icon, px(72), px(72), 0, nullptr, DI_NORMAL);
         }
         RestoreDC(dc, saved);
     }
@@ -222,19 +255,22 @@ struct PreferencesPopup::Impl {
         HDC dc = item.hDC;
         const int saved = SaveDC(dc);
         RECT r = item.rcItem;
-        FillRect(dc, &r, item.hwndItem == close_ ? paper_ : static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
-        const bool primary = item.hwndItem == apply_;
-        const bool pressed = item.itemState & ODS_SELECTED;
+        const bool primary = item.hwndItem == checkUpdate_ || item.hwndItem == apply_;
+        const bool selected = item.itemState & ODS_SELECTED;
+        const bool activeTab = (item.hwndItem == generalTab_ && !aboutPage_) || (item.hwndItem == aboutTab_ && aboutPage_);
+        FillRect(dc, &r, (item.hwndItem == close_ || item.hwndItem == generalTab_ || item.hwndItem == aboutTab_)
+                            ? paper_ : static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
         SelectObject(dc, GetStockObject(DC_BRUSH));
         SelectObject(dc, GetStockObject(DC_PEN));
-        SetDCPenColor(dc, primary ? kGdiAmber : kGdiLine);
-        SetDCBrushColor(dc, primary ? (pressed ? RGB(250, 214, 112) : kGdiAmber) : (pressed ? kGdiLine : kGdiWhite));
+        SetDCPenColor(dc, (primary || activeTab) ? kGdiAmber : kGdiLine);
+        SetDCBrushColor(dc, primary ? (selected ? RGB(250, 214, 112) : kGdiAmber)
+                                    : (activeTab ? RGB(250, 240, 208) : (selected ? kGdiLine : kGdiWhite)));
         RoundRect(dc, r.left, r.top, r.right, r.bottom, px(14), px(14));
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, kGdiInk);
         SelectObject(dc, font_);
-        wchar_t label[32]{};
-        GetWindowTextW(item.hwndItem, label, 32);
+        wchar_t label[40]{};
+        GetWindowTextW(item.hwndItem, label, ARRAYSIZE(label));
         DrawTextW(dc, label, -1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         if ((item.itemState & ODS_FOCUS) && !(item.itemState & ODS_NOFOCUSRECT)) {
             InflateRect(&r, -px(4), -px(4));
@@ -301,6 +337,18 @@ struct PreferencesPopup::Impl {
             settings_.autoUpdate = SendMessageW(update_, BM_GETCHECK, 0, 0) == BST_CHECKED;
             if (updateChanged_) updateChanged_();
             break;
+        case ID_GENERAL:
+            showPage(false);
+            break;
+        case ID_ABOUT:
+            showPage(true);
+            break;
+        case ID_CHECK_UPDATE:
+            if (checkUpdateCallback_ && !checkingUpdate_) {
+                setUpdateChecking(true);
+                checkUpdateCallback_();
+            }
+            break;
         case ID_APPLY:
             applyShortcut();
             break;
@@ -332,14 +380,15 @@ struct PreferencesPopup::Impl {
         case WM_CTLCOLORBTN: {
             HDC dc = reinterpret_cast<HDC>(wp);
             HWND control = reinterpret_cast<HWND>(lp);
-            const bool heading = control == title_ || control == yarnTitle_;
-            const bool secondary = control == updateHint_ || control == status_ || control == plus_;
+            const bool heading = control == title_ || control == yarnTitle_ || control == appName_ ||
+                                 control == appVersion_ || control == appLicense_ || control == appTagline_;
+            const bool secondary = control == updateHint_ || control == updateStatus_ || control == status_ || control == plus_;
             SetBkColor(dc, heading ? kGdiPaper : kGdiWhite);
             SetTextColor(dc, control == status_ && warning_ ? RGB(165, 68, 36) : (secondary ? kGdiText : kGdiInk));
             return reinterpret_cast<LRESULT>(heading ? paper_ : GetStockObject(WHITE_BRUSH));
         }
         case WM_DRAWITEM:
-            if (wp == ID_APPLY || wp == ID_RESET || wp == ID_CLOSE) {
+            if (wp == ID_APPLY || wp == ID_RESET || wp == ID_CLOSE || wp == ID_GENERAL || wp == ID_ABOUT || wp == ID_CHECK_UPDATE) {
                 drawButton(*reinterpret_cast<DRAWITEMSTRUCT*>(lp));
                 return TRUE;
             }
@@ -360,9 +409,23 @@ struct PreferencesPopup::Impl {
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
 
+    void setUpdateChecking(bool checking) {
+        checkingUpdate_ = checking;
+        EnableWindow(checkUpdate_, !checking);
+        SetWindowTextW(checkUpdate_, checking ? L"正在检查…" : L"检查更新");
+        SetWindowTextW(updateStatus_, checking ? L"正在连接更新服务器并校验版本…" : L"");
+    }
+
+    void setUpdateMessage(const wchar_t* message) {
+        checkingUpdate_ = false;
+        EnableWindow(checkUpdate_, TRUE);
+        SetWindowTextW(checkUpdate_, L"检查更新");
+        SetWindowTextW(updateStatus_, message ? message : L"");
+    }
     void show() {
         RECT ownerRect{};
         if (!hwnd_ || !GetWindowRect(owner_, &ownerRect)) return;
+        showPage(false);
         bound_ = bindYarn_(settings_.yarnShortcut);
         sync();
         layout(GetDpiForWindow(owner_), ownerRect, true);
@@ -380,10 +443,12 @@ struct PreferencesPopup::Impl {
 };
 
 PreferencesPopup::PreferencesPopup(Settings& settings, HWND owner, std::function<void()> updateChanged,
-                                   std::function<bool(YarnShortcut)> bindYarn)
-    : impl_(std::make_unique<Impl>(settings, owner, std::move(updateChanged), std::move(bindYarn))) {}
+                                   std::function<void()> checkUpdate, std::function<bool(YarnShortcut)> bindYarn)
+    : impl_(std::make_unique<Impl>(settings, owner, std::move(updateChanged), std::move(checkUpdate), std::move(bindYarn))) {}
 
 PreferencesPopup::~PreferencesPopup() = default;
 void PreferencesPopup::show() { impl_->show(); }
+void PreferencesPopup::setUpdateChecking(bool checking) { impl_->setUpdateChecking(checking); }
+void PreferencesPopup::setUpdateMessage(const wchar_t* message) { impl_->setUpdateMessage(message); }
 HWND PreferencesPopup::hwnd() const { return impl_->hwnd_; }
 } // namespace cat

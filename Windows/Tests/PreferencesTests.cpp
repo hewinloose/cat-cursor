@@ -64,10 +64,10 @@ static void checkSettings() {
 
 static void checkPopup() {
     Settings s;
-    int changes = 0;
+    int changes = 0, checks = 0;
     PreferencesPopup* popup = nullptr;
     Panel panel(s, []{}, [](CatClip){}, [](float){}, [](CatSoundCue){}, [&]{popup->show();});
-    PreferencesPopup prefs(s, panel.hwnd(), [&]{ ++changes; }, [&](YarnShortcut choice){
+    PreferencesPopup prefs(s, panel.hwnd(), [&]{ ++changes; }, [&]{ ++checks; }, [&](YarnShortcut choice){
         if (choice == YarnShortcut{MOD_CONTROL | MOD_ALT, 'P'}) return false;
         s.yarnShortcut = choice;
         return true;
@@ -102,11 +102,13 @@ static void checkPopup() {
         RECT client{};
         CHECK(GetClientRect(window, &client));
         for (HWND child = GetWindow(window, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
+            if (!IsWindowVisible(child)) continue;
             RECT r{};
             CHECK(GetWindowRect(child, &r));
             MapWindowPoints(nullptr, window, reinterpret_cast<POINT*>(&r), 2);
             CHECK(r.left >= 0 && r.top >= 0 && r.right <= client.right && r.bottom <= client.bottom);
             for (HWND other = GetWindow(child, GW_HWNDNEXT); other; other = GetWindow(other, GW_HWNDNEXT)) {
+                if (!IsWindowVisible(other)) continue;
                 RECT sibling{};
                 CHECK(GetWindowRect(other, &sibling));
                 MapWindowPoints(nullptr, window, reinterpret_cast<POINT*>(&sibling), 2);
@@ -122,7 +124,7 @@ static void checkPopup() {
     auto click = [&](int id){ SendDlgItemMessageW(window, id, BM_CLICK, 0, 0); };
     click(201);
     CHECK(s.launchAtStartup && s.launchAtStartupEnabled() && !s.autoUpdate);
-    CHECK(s.applyLaunchAtStartup(false)); // Simulate external removal while the popup is open.
+    CHECK(s.applyLaunchAtStartup(false));
     click(202);
     CHECK(!s.launchAtStartupEnabled() && s.autoUpdate && changes == 1);
     SendDlgItemMessageW(window, 203, CB_SETCURSEL, 2, 0);
@@ -138,12 +140,20 @@ static void checkPopup() {
     click(207);
     CHECK(!IsWindowVisible(window));
     SendMessageW(gear, BM_CLICK, 0, 0);
-    CHECK(IsWindowVisible(window) && !IsDlgButtonChecked(window, 201) && IsDlgButtonChecked(window, 202));
+    CHECK(IsWindowVisible(window) && IsWindowVisible(GetDlgItem(window, 201)) && !IsWindowVisible(GetDlgItem(window, 202)));
+    SendDlgItemMessageW(window, 209, BM_CLICK, 0, 0);
+    CHECK(!IsWindowVisible(GetDlgItem(window, 201)) && IsWindowVisible(GetDlgItem(window, 202)));
+    CHECK(IsWindowVisible(GetDlgItem(window, 210)) && !IsWindowVisible(GetDlgItem(window, 203)));
+    SendDlgItemMessageW(window, 210, BM_CLICK, 0, 0);
+    CHECK(checks == 1 && !IsWindowEnabled(GetDlgItem(window, 210)));
+    prefs.setUpdateMessage(L"当前已是最新版本");
+    CHECK(IsWindowEnabled(GetDlgItem(window, 210)));
+    SendDlgItemMessageW(window, 208, BM_CLICK, 0, 0);
+    CHECK(!IsWindowVisible(GetDlgItem(window, 210)) && IsWindowVisible(GetDlgItem(window, 203)));
     checkCenter();
     SendMessageW(window, WM_CLOSE, 0, 0);
     CHECK(!IsWindowVisible(window));
 }
-
 int main() {
     INITCOMMONCONTROLSEX controls{sizeof(controls), ICC_STANDARD_CLASSES | ICC_BAR_CLASSES};
     if (!InitCommonControlsEx(&controls) || FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 1;

@@ -10,6 +10,7 @@ struct UpdatePackage {
 };
 
 std::optional<UpdatePackage> parseUpdate(const std::string& sums, const std::string& current);
+std::string currentVersion();
 bool verifyUpdate(const std::wstring& path, const std::string& expected);
 
 // Own the staged file until it is installed or discarded.
