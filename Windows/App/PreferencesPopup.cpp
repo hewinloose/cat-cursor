@@ -66,13 +66,14 @@ struct PreferencesPopup::Impl {
     std::function<void()> updateChanged_;
     std::function<void()> checkUpdateCallback_;
     std::function<bool(YarnShortcut)> bindYarn_;
+    std::function<void()> openGithub_;
 
     Impl(Settings& settings, HWND owner, std::function<void()> updateChanged,
-         std::function<void()> checkUpdate, std::function<bool(YarnShortcut)> bindYarn)
+         std::function<void()> checkUpdate, std::function<bool(YarnShortcut)> bindYarn,
+         std::function<void()> openGithub)
         : settings_(settings), owner_(owner), updateChanged_(std::move(updateChanged)),
-          checkUpdateCallback_(std::move(checkUpdate)), bindYarn_(std::move(bindYarn)) {
-        create();
-    }
+          checkUpdateCallback_(std::move(checkUpdate)), bindYarn_(std::move(bindYarn)),
+          openGithub_(std::move(openGithub)) { create(); }
 
     ~Impl() {
         if (hwnd_ && IsWindow(hwnd_)) DestroyWindow(hwnd_);
@@ -95,11 +96,10 @@ struct PreferencesPopup::Impl {
         if (self) return self->onMessage(hwnd, msg, wp, lp);
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
-
-    HWND makeStatic(const wchar_t* text, DWORD style = SS_LEFT) {
+    HWND makeStatic(const wchar_t* text, DWORD style = SS_LEFT, int id = 0) {
         return CreateWindowExW(0, L"STATIC", text,
                                WS_CHILD | WS_VISIBLE | SS_NOPREFIX | style,
-                               0, 0, 0, 0, hwnd_, nullptr, GetModuleHandleW(nullptr), nullptr);
+                               0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), GetModuleHandleW(nullptr), nullptr);
     }
 
     HWND makeCheck(int id, const wchar_t* text) {
@@ -158,7 +158,7 @@ struct PreferencesPopup::Impl {
         appVersion_ = makeStatic(L"", SS_CENTER | SS_CENTERIMAGE);
         appLicense_ = makeStatic(L"MIT License", SS_CENTER | SS_CENTERIMAGE);
         appTagline_ = makeStatic(L"轻巧的桌面猫咪伴侣", SS_CENTER | SS_CENTERIMAGE);
-        githubLink_ = makeStatic(L"https://github.com/hewinloose/cat-cursor", SS_CENTER | SS_CENTERIMAGE | SS_NOTIFY);
+        githubLink_ = makeStatic(L"https://github.com/hewinloose/cat-cursor", SS_CENTER | SS_CENTERIMAGE | SS_NOTIFY, ID_GITHUB);
         checkUpdate_ = makeButton(ID_CHECK_UPDATE, L"检查更新");
         updateStatus_ = makeStatic(L"", SS_CENTER | SS_CENTERIMAGE);
         close_ = makeButton(ID_CLOSE, L"×");
@@ -341,7 +341,7 @@ struct PreferencesPopup::Impl {
 
     void onCommand(int id, int code) {
         if (id == ID_GITHUB && code == STN_CLICKED) {
-            ShellExecuteW(hwnd_, L"open", L"https://github.com/hewinloose/cat-cursor", nullptr, nullptr, SW_SHOWNORMAL);
+            if (openGithub_) openGithub_();
             return;
         }
         if (id == ID_MODS || id == ID_KEY) {
@@ -467,10 +467,10 @@ struct PreferencesPopup::Impl {
         SetActiveWindow(owner_);
     }
 };
-
 PreferencesPopup::PreferencesPopup(Settings& settings, HWND owner, std::function<void()> updateChanged,
-                                   std::function<void()> checkUpdate, std::function<bool(YarnShortcut)> bindYarn)
-    : impl_(std::make_unique<Impl>(settings, owner, std::move(updateChanged), std::move(checkUpdate), std::move(bindYarn))) {}
+                                   std::function<void()> checkUpdate, std::function<bool(YarnShortcut)> bindYarn,
+                                   std::function<void()> openGithub)
+    : impl_(std::make_unique<Impl>(settings, owner, std::move(updateChanged), std::move(checkUpdate), std::move(bindYarn), std::move(openGithub))) {}
 
 PreferencesPopup::~PreferencesPopup() = default;
 void PreferencesPopup::show() { impl_->show(); }

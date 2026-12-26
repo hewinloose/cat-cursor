@@ -13,7 +13,8 @@ namespace cat {
 class PreferencesPopup {
 public:
     PreferencesPopup(Settings& settings, HWND owner, std::function<void()> updateChanged,
-                     std::function<void()> checkUpdate, std::function<bool(YarnShortcut)> bindYarn);
+                     std::function<void()> checkUpdate, std::function<bool(YarnShortcut)> bindYarn,
+                     std::function<void()> openGithub);
     ~PreferencesPopup();
 
     PreferencesPopup(const PreferencesPopup&) = delete;

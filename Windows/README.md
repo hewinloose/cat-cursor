@@ -36,7 +36,7 @@ Windows 10 / 11 x64 原生桌面伴侣。双击 `CatCursor.exe` 即可使用，�
 
 ## 构建
 
-安装 x64 MinGW-w64（已测试 MSYS2 GCC 12.2），将含 `g++.exe` 和 `windres.exe` 的工具链 `bin` 目录加入 PATH。只需本目录、`Shared/Sounds/` 和根目录 `LICENSE`，不依赖 macOS 工程。请在仓库根目录运行：
+安装 x64 MinGW-w64，推荐 MSYS2 UCRT64（GCC 16.2 已验证），将含 `g++.exe` 和 `windres.exe` 的 UCRT64 `bin` 目录加入 PATH。只需本目录、`Shared/Sounds/` 和根目录 `LICENSE`，不依赖 macOS 工程。请在仓库根目录运行：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Windows\build.ps1

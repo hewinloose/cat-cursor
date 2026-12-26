@@ -15,22 +15,79 @@ namespace fs = std::filesystem;
 
 static void checkUpdate(const fs::path& dir) {
     const std::string hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-    const std::string sums = hash + "  CatCursor-v1.10.0-macos-universal.zip\n" +
+    const std::string sums = hash + "  CatCursor-v1.10.0-macos-source.7z\n" +
                              hash + "  CatCursor-v1.10.0-windows-x64.exe\r\n";
-    auto pkg = parseUpdate(sums, "1.9.9");
-    CHECK(pkg && pkg->version == "1.10.0" && pkg->sha256 == hash);
-    CHECK(hasCurrentUpdate(sums, "1.10.0"));
-    CHECK(!hasCurrentUpdate(sums, "1.9.9"));
-    for (auto version : {"1.10.0-beta", "1.10", "1.10.0.1", "1.10.999999", "../1.1.1"})
-        CHECK(!parseUpdate(hash + "  CatCursor-v" + version + "-windows-x64.exe", "1.9.9"));
-    CHECK(!parseUpdate(std::string(64, 'x') + "  CatCursor-v2.0.0-windows-x64.exe", "1.0.0"));
-    CHECK(!parseUpdate(hash + "  CatCursor-v2.0.0-windows-x64.exe.bak", "1.0.0"));
-    auto file = dir / L"sample.tmp";
-    CHECK(!verifyUpdate(file.wstring(), hash));
-    std::ofstream(file, std::ios::binary) << "abc";
-    CHECK(verifyUpdate(file.wstring(), hash));
-    std::ofstream(file, std::ios::binary) << "abd";
-    CHECK(!verifyUpdate(file.wstring(), hash));
+    auto result = inspectUpdateManifest(sums, "1.9.9");
+    CHECK(result.result == UpdateCheckResult::available && result.package);
+    CHECK(result.package->version == "1.10.0" && result.package->sha256 == hash);
+    CHECK(inspectUpdateManifest(sums, "1.10.0").result == UpdateCheckResult::upToDate);
+    CHECK(inspectUpdateManifest(sums, "1.11.0").result == UpdateCheckResult::localNewer);
+    CHECK(inspectUpdateManifest(sums + sums, "1.0.0").result == UpdateCheckResult::invalidManifest);
+    for (auto version : {"1.10.0-beta", "1.10", "1.10.0.1", "1.10.65536", "01.0.0", "../1.1.1"})
+        CHECK(inspectUpdateManifest(hash + "  CatCursor-v" + version + "-windows-x64.exe", "1.9.9").result == UpdateCheckResult::invalidManifest);
+    CHECK(inspectUpdateManifest(std::string(64, 'x') + "  CatCursor-v2.0.0-windows-x64.exe", "1.0.0").result == UpdateCheckResult::invalidManifest);
+    CHECK(inspectUpdateManifest(hash + "  CatCursor-v2.0.0-windows-x64.exe.bak", "1.0.0").result == UpdateCheckResult::invalidManifest);
+    using Check = UpdateCheckResult;
+    using Install = UpdateInstallResult;
+    const auto target = dir / L"test-app.exe";
+    std::ofstream(target) << "original";
+    int launches = 0;
+    bool canLaunch = false;
+    auto launch = [&](const std::wstring& exe, const std::wstring&) {
+        ++launches;
+        return exe == target.wstring() && verifyUpdate(exe, hash) && canLaunch;
+    };
+    HttpResponse manifest{200}, binary{200};
+    std::string info = sums, contents = "abc";
+    auto fetch = [&](const std::wstring& asset, std::ostream& out, size_t, std::stop_token) {
+        if (asset == L"latest/download/SHA256SUMS.txt") {
+            out << info;
+            return manifest;
+        }
+        CHECK(asset == L"download/v1.10.0/CatCursor-v1.10.0-windows-x64.exe");
+        out << contents;
+        return binary;
+    };
+    auto check = [&] {
+        PendingUpdate update(target.wstring(), launch);
+        return update.download({}, "1.9.9", fetch);
+    };
+    manifest = {0};
+    CHECK(check() == Check::connectionFailed);
+    manifest = {404};
+    CHECK(check() == Check::missingManifest);
+    manifest = {503};
+    CHECK(check() == Check::serverRejected);
+    manifest = {200};
+    info.clear();
+    CHECK(check() == Check::invalidManifest);
+    info = sums;
+    binary = {404};
+    CHECK(check() == Check::missingPackage);
+    binary = {200, true};
+    CHECK(check() == Check::downloadFailed);
+    binary = {200, false, true};
+    CHECK(check() == Check::saveFailed);
+    binary = {200};
+    contents = "corrupt";
+    CHECK(check() == Check::verificationFailed);
+    contents = "abc";
+    PendingUpdate unwritable((dir / "missing" / "app.exe").wstring(), launch);
+    CHECK(unwritable.download({}, "1.9.9", fetch) == Check::saveFailed);
+    PendingUpdate pending(target.wstring(), launch);
+    CHECK(pending.download({}, "1.9.9", fetch) == Check::available);
+    CHECK(pending.install(false, true, true) == Install::declined);
+    CHECK(pending.install(true, false, false) == Install::declined);
+    CHECK(launches == 0 && fs::file_size(target) == 8);
+    std::ofstream(fs::path(pending.path), std::ios::binary) << "tampered";
+    CHECK(pending.install(true, true, false) == Install::verificationFailed);
+    CHECK(launches == 0 && fs::file_size(target) == 8);
+    std::ofstream(fs::path(pending.path), std::ios::binary) << contents;
+    CHECK(pending.install(true, false, true) == Install::failed);
+    CHECK(launches == 1 && fs::file_size(target) == 8);
+    canLaunch = true;
+    CHECK(pending.install(true, true, false) == Install::installed);
+    CHECK(launches == 2 && verifyUpdate(target.wstring(), hash));
 }
 
 static void checkSettings() {
@@ -61,17 +118,16 @@ static void checkSettings() {
     CHECK(s.applyLaunchAtStartup(false) && !Settings::load().launchAtStartup);
 }
 
-
 static void checkPopup() {
     Settings s;
-    int changes = 0, checks = 0;
+    int changes = 0, checks = 0, githubOpens = 0;
     PreferencesPopup* popup = nullptr;
     Panel panel(s, []{}, [](CatClip){}, [](float){}, [](CatSoundCue){}, [&]{popup->show();});
     PreferencesPopup prefs(s, panel.hwnd(), [&]{ ++changes; }, [&]{ ++checks; }, [&](YarnShortcut choice){
         if (choice == YarnShortcut{MOD_CONTROL | MOD_ALT, 'P'}) return false;
         s.yarnShortcut = choice;
         return true;
-    });
+    }, [&]{ ++githubOpens; });
     popup = &prefs;
     panel.show();
     HWND gear = GetDlgItem(panel.hwnd(), 115);
@@ -151,6 +207,9 @@ static void checkPopup() {
     CHECK(IsWindowVisible(GetDlgItem(window, 210)) && !IsWindowVisible(GetDlgItem(window, 203)));
     HWND github = FindWindowExW(window, nullptr, L"STATIC", L"https://github.com/hewinloose/cat-cursor");
     CHECK(github && IsWindowVisible(github));
+    SendMessageW(github, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(5, 5));
+    SendMessageW(github, WM_LBUTTONUP, 0, MAKELPARAM(5, 5));
+    CHECK(githubOpens == 1);
     SendDlgItemMessageW(window, 210, BM_CLICK, 0, 0);
     CHECK(checks == 1 && !IsWindowEnabled(GetDlgItem(window, 210)));
     prefs.setUpdateMessage(L"当前已是最新版本");
@@ -177,7 +236,7 @@ int main() {
         checkUpdate(dir);
         checkSettings();
         checkPopup();
-        std::puts("OK: update version and SHA-256, isolated settings and Run key, gear, popup DPI, switches and shortcut conflicts");
+        std::puts("OK: update statuses, SHA-256, consent and rollback, isolated settings and Run key, GitHub click, popup DPI and shortcuts");
     } catch (const std::exception& ex) {
         std::fprintf(stderr, "Preferences test failed: %s\n", ex.what());
         result = 1;

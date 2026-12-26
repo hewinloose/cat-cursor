@@ -141,22 +141,43 @@ class Desktop {
             return;
         }
         if(result==UpdateCheckResult::upToDate){if(manual&&preferences)preferences->setUpdateMessage(L"当前已是最新版本。");return;}
-        if(result==UpdateCheckResult::failed||!update){if(manual&&preferences)preferences->setUpdateMessage(L"无法连接 GitHub 更新服务器，请检查网络后重试。");return;}
+        if(result==UpdateCheckResult::localNewer){if(manual&&preferences)preferences->setUpdateMessage(L"当前程序版本高于 GitHub 发布版本。");return;}
+        if(result!=UpdateCheckResult::available||!update){
+            if(manual&&preferences){
+                const wchar_t* message=L"更新检查失败，请稍后重试。";
+                switch(result){
+                case UpdateCheckResult::connectionFailed: message=L"无法连接 GitHub 更新服务器，请检查网络后重试。"; break;
+                case UpdateCheckResult::missingManifest: message=L"GitHub 尚未提供更新清单，请稍后重试。"; break;
+                case UpdateCheckResult::missingPackage: message=L"GitHub 尚未提供对应的 Windows 更新包，请稍后重试。"; break;
+                case UpdateCheckResult::serverRejected: message=L"GitHub 拒绝了更新请求，请稍后重试。"; break;
+                case UpdateCheckResult::invalidManifest: message=L"更新信息格式无效，请稍后重试。"; break;
+                case UpdateCheckResult::downloadFailed: message=L"更新包下载失败，请检查网络后重试。"; break;
+                case UpdateCheckResult::saveFailed: message=L"更新包保存失败，请检查磁盘空间和权限后重试。"; break;
+                case UpdateCheckResult::verificationFailed: message=L"更新包校验失败，已取消安装。请稍后重试。"; break;
+                default: break;
+                }
+                preferences->setUpdateMessage(message);
+            }
+            return;
+        }
         const auto& version=update->package.version;
-        const auto message=L"发现 Cat Cursor 新版本 v"+std::wstring(version.begin(),version.end())+L"。\n现在重启并安装吗？";
+        const auto message=L"发现 Cat Cursor 新版本 v"+std::wstring(version.begin(),version.end())+L"。现在重启并安装吗？";
         if(preferences)preferences->setUpdateMessage((L"已发现新版本 v"+std::wstring(version.begin(),version.end())).c_str());
         HWND owner=GetActiveWindow();
-        if(MessageBoxW(owner,message.c_str(),manual?L"检查更新":L"Cat Cursor 自动更新",MB_YESNO|MB_ICONINFORMATION|MB_DEFBUTTON2)==IDYES && (manual||settings.autoUpdate)){
-            if(update->install())PostQuitMessage(0);
-            else MessageBoxW(owner,L"安装失败，请从发布页手动更新。",L"Cat Cursor",MB_OK|MB_ICONWARNING);
-        }
+        const bool confirmed=MessageBoxW(owner,message.c_str(),manual?L"检查更新":L"Cat Cursor 自动更新",MB_YESNO|MB_ICONINFORMATION|MB_DEFBUTTON2)==IDYES;
+        const auto installed=update->install(confirmed,manual,settings.autoUpdate);
+        if(installed==UpdateInstallResult::installed)PostQuitMessage(0);
+        else if(installed==UpdateInstallResult::failed)
+            MessageBoxW(owner,L"安装失败，请从发布页手动更新。",L"Cat Cursor",MB_OK|MB_ICONWARNING);
     }
     void showPreferences(){
         if(!panel)return;
         if(!preferences)preferences=std::make_unique<PreferencesPopup>(settings,panel->hwnd(),[this]{
             settings.save();
             startUpdateCheck();
-        },[this]{startUpdateCheck(true);},[this](YarnShortcut shortcut){return bindYarn(shortcut);});
+        },[this]{startUpdateCheck(true);},[this](YarnShortcut shortcut){return bindYarn(shortcut);},[this]{
+            ShellExecuteW(preferences->hwnd(),L"open",L"https://github.com/hewinloose/cat-cursor",nullptr,nullptr,SW_SHOWNORMAL);
+        });
         preferences->show();
     }
     void showPanel(){

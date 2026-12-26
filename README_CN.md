@@ -121,16 +121,10 @@
 
 ### 安装 macOS 版
 
-在[本仓库的发布页](https://github.com/hewinloose/cat-cursor/releases)查看可用安装包。如果当前版本没有提供 macOS 安装包，请按下方步骤从源码构建。
+在[本仓库的发布页](https://github.com/hewinloose/cat-cursor/releases)查看可用下载。macOS 版本暂不提供预编译安装包；发布页提供 `.7z` 源码压缩包，可按下方步骤自行构建。
 
-1. 下载对应的 `.dmg` 或 `.zip` 文件。
-2. 打开磁盘映像或解压后，将 **`CatCursor.app`** 拖入 **`Applications`** 应用程序目录。
-3. 由于安装包采用本地自签名（未使用付费 Apple Developer 证书公证），如首次打开遇到系统“已损坏 / 无法验证开发者”提示，在终端执行一次以下命令解除隔离标记即可：
-
-```bash
-xattr -dr com.apple.quarantine /Applications/CatCursor.app
-open /Applications/CatCursor.app
-```
+1. 下载 `CatCursor-vX.Y.Z-macos-source.7z` 并解压。
+2. 按解压目录中的 `README.md` 或 `README_CN.md` 从源码构建。
 
 ### 从源码构建
 

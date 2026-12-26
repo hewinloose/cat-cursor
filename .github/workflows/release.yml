@@ -19,12 +19,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-windows:
-    name: Build Windows x64 artifact
+  build-and-release:
+    name: Build Windows and publish release
     runs-on: windows-2022
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -36,38 +36,47 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
           REF_NAME: ${{ github.ref_name }}
         run: |
+          . .\Windows\Version.ps1
           $tag = if ($env:EVENT_NAME -eq 'workflow_dispatch') { $env:INPUT_TAG } else { $env:REF_NAME }
-          if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
-            throw "Invalid release tag '$tag'. Expected vX.Y.Z (for example v1.0.3)."
-          }
-          $version = $tag.Substring(1)
+          $version = ConvertTo-CatCursorVersion $tag
+          if ($tag -cne "v$version") { throw "Invalid release tag '$tag'. Expected v$version." }
           "tag=$tag" >> $env:GITHUB_OUTPUT
           "version=$version" >> $env:GITHUB_OUTPUT
           Write-Host "Release tag: $tag (version: $version)"
 
-      - name: Install MinGW-w64
+      - name: Install MinGW-w64 UCRT64
         id: msys2
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
-          install: mingw-w64-x86_64-gcc
+          install: mingw-w64-ucrt-x86_64-gcc
 
-      - name: Build Windows executable
+      - name: Build Windows executable and run regression tests
         shell: pwsh
         env:
           APP_VERSION: ${{ steps.meta.outputs.version }}
           MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
         run: |
-          $candidates = @()
-          if ($env:MSYS2_LOCATION) { $candidates += (Join-Path $env:MSYS2_LOCATION 'mingw64\bin') }
-          $candidates += 'C:\msys64\mingw64\bin'
-          $mingw = $candidates | Where-Object { Test-Path (Join-Path $_ 'g++.exe') } | Select-Object -First 1
-          if (-not $mingw) {
-            throw "MinGW-w64 g++.exe not found. Checked: $($candidates -join ', ')"
-          }
+          $mingw = Join-Path $env:MSYS2_LOCATION 'ucrt64\bin'
+          if (-not (Test-Path (Join-Path $mingw 'g++.exe'))) { throw "UCRT64 compiler not found: $mingw" }
           $env:Path = "$mingw;$env:Path"
-          & .\Windows\build.ps1 -Version $env:APP_VERSION
+          .\Windows\build.ps1 -Version $env:APP_VERSION
+
+      - name: Package macOS source as 7z
+        shell: pwsh
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          New-Item -ItemType Directory -Force -Path .\dist | Out-Null
+          $archive = "dist/CatCursor-$env:TAG-macos-source.7z"
+          tar --format=7zip -cf $archive macOS Shared LICENSE
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to create the macOS source archive.' }
+          $signature = [System.IO.File]::ReadAllBytes((Resolve-Path $archive))
+          if ($signature.Length -lt 6 -or [BitConverter]::ToString($signature, 0, 6) -ne '37-7A-BC-AF-27-1C') {
+            throw 'The macOS source archive is not a valid 7z file.'
+          }
+          Get-Item $archive | Select-Object Name, Length
 
       - name: Stage Windows release asset
         shell: pwsh
@@ -76,177 +85,46 @@ jobs:
         run: |
           $exe = '.\build\windows\CatCursor.exe'
           if (-not (Test-Path $exe)) { throw "Build output not found: $exe" }
-          $asset = "CatCursor-$env:TAG-windows-x64.exe"
-          New-Item -ItemType Directory -Force -Path .\dist | Out-Null
-          Copy-Item $exe ".\dist\$asset" -Force
-          Get-Item ".\dist\$asset" | Select-Object Name, Length
+          Copy-Item $exe "dist/CatCursor-$env:TAG-windows-x64.exe" -Force
 
-      - name: Upload Windows release artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-x64
-          path: dist/CatCursor-${{ steps.meta.outputs.tag }}-windows-x64.exe
-          if-no-files-found: error
-
-  build-and-release:
-    name: Build macOS app, combine checksums & publish release
-    runs-on: macos-15
-    needs: build-windows
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Resolve release metadata
-        id: meta
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          INPUT_TAG: ${{ inputs.tag }}
-          REF_NAME: ${{ github.ref_name }}
-        run: |
-          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
-            TAG="$INPUT_TAG"
-          else
-            TAG="$REF_NAME"
-          fi
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Invalid release tag '${TAG}'. Expected vX.Y.Z (for example v1.0.3)."
-            exit 1
-          fi
-          VERSION="${TAG#v}"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Release tag: ${TAG} (version: ${VERSION})"
-
-      - name: Verify Swift toolchain
-        run: |
-          swift --version
-          xcodebuild -version
-
-      - name: Run unit tests
-        run: swift test --package-path macOS
-
-      - name: Build universal CatCursor.app (arm64 + x86_64)
-        env:
-          APP_VERSION: ${{ steps.meta.outputs.version }}
-          APP_BUILD_NUMBER: ${{ github.run_number }}
-        run: |
-          ./macOS/scripts/build-app.sh --universal
-          lipo -info build/CatCursor.app/Contents/MacOS/CatCursor
-          codesign --verify --deep --strict --verbose=2 build/CatCursor.app
-          SOUND_COUNT=$(ls -1 build/CatCursor.app/Contents/Resources/Sounds/*.mp3 | wc -l | tr -d ' ')
-          echo "Bundled audio files: ${SOUND_COUNT}"
-          test "${SOUND_COUNT}" -eq 14
-
-      - name: Package .zip and .dmg
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
         env:
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
-          rm -rf dist
-          mkdir -p dist/dmg-staging
-
-          ZIP_NAME="CatCursor-${TAG}-macos-universal.zip"
-          DMG_NAME="CatCursor-${TAG}-macos-universal.dmg"
-
-          echo "==> Creating ${ZIP_NAME}..."
-          ditto -c -k --sequesterRsrc --keepParent build/CatCursor.app "dist/${ZIP_NAME}"
-
-          echo "==> Creating ${DMG_NAME}..."
-          cp -R build/CatCursor.app dist/dmg-staging/CatCursor.app
-          ln -s /Applications dist/dmg-staging/Applications
-
-          for attempt in 1 2 3; do
-            if hdiutil create \
-              -volname "Cat Cursor ${TAG}" \
-              -srcfolder dist/dmg-staging \
-              -ov -format UDZO \
-              "dist/${DMG_NAME}"; then
-              break
-            fi
-            if [[ "$attempt" -eq 3 ]]; then
-              exit 1
-            fi
-            sleep 3
-          done
-          rm -rf dist/dmg-staging
-          ls -lh dist/
-
-      - name: Download Windows release artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: windows-x64
-          path: dist
-
-      - name: Generate combined SHA256SUMS.txt
-        env:
-          TAG: ${{ steps.meta.outputs.tag }}
-        run: |
-          DMG_NAME="CatCursor-${TAG}-macos-universal.dmg"
-          ZIP_NAME="CatCursor-${TAG}-macos-universal.zip"
-          WIN_NAME="CatCursor-${TAG}-windows-x64.exe"
-          for file in "dist/${DMG_NAME}" "dist/${ZIP_NAME}" "dist/${WIN_NAME}"; do
-            test -f "$file" || { echo "::error::Missing release asset: $file"; exit 1; }
-          done
-          echo "==> Generating SHA256SUMS.txt..."
-          (cd dist && shasum -a 256 "${DMG_NAME}" "${ZIP_NAME}" "${WIN_NAME}" > SHA256SUMS.txt)
-          cat dist/SHA256SUMS.txt
-          ls -lh dist/
+          $exe = "CatCursor-$env:TAG-windows-x64.exe"
+          $source = "CatCursor-$env:TAG-macos-source.7z"
+          $dist = (Resolve-Path dist).Path
+          @(Get-FileHash "dist/$exe" -Algorithm SHA256; Get-FileHash "dist/$source" -Algorithm SHA256) |
+            ForEach-Object { '{0}  {1}' -f $_.Hash.ToLowerInvariant(), $_.Path.Substring($dist.Length + 1) } |
+            Set-Content -Encoding ascii dist/SHA256SUMS.txt
+          Get-Content dist/SHA256SUMS.txt
 
       - name: Publish GitHub Release
+        shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
-          DMG_NAME="CatCursor-${TAG}-macos-universal.dmg"
-          ZIP_NAME="CatCursor-${TAG}-macos-universal.zip"
-          WIN_NAME="CatCursor-${TAG}-windows-x64.exe"
-          for file in "dist/${DMG_NAME}" "dist/${ZIP_NAME}" "dist/${WIN_NAME}" "dist/SHA256SUMS.txt"; do
-            test -f "$file" || { echo "::error::Missing release file: $file"; exit 1; }
-          done
+          $exe = "CatCursor-$env:TAG-windows-x64.exe"
+          $source = "CatCursor-$env:TAG-macos-source.7z"
+          $notes = @"
+          ## Cat Cursor $env:TAG
+          - ${exe}: Windows 10/11 x64 portable application.
+          - ${source}: macOS source code archive in 7z format. This release does not include a prebuilt macOS app.
+          - `$exe`: Windows 10/11 x64 portable application.
+          - `$source`: macOS source code archive in 7z format. This release does not include a prebuilt macOS app.
+          - `SHA256SUMS.txt`: SHA-256 checksums for both files.
 
-          cat > dist/release-notes.md << EOF
-          ## Cat Cursor ${TAG}
-
-          Native desktop cat companion for macOS and Windows.
-
-          ### Release Assets / 发布文件
-
-          | File | Platform | Description |
-          | :--- | :--- | :--- |
-          | \`${DMG_NAME}\` | macOS | Drag-and-drop installer image (\`CatCursor.app\` -> \`Applications\`), Universal (\`arm64\` + \`x86_64\`) |
-          | \`${ZIP_NAME}\` | macOS | Portable \`.app\` bundle archive created with \`ditto\`, Universal (\`arm64\` + \`x86_64\`) |
-          | \`${WIN_NAME}\` | Windows 10/11 x64 | Portable single-file executable |
-          | \`SHA256SUMS.txt\` | All | SHA-256 checksums for every release asset |
-
-          ### Installation / 安装
-
-          1. **macOS 14.0 (Sonoma) or later:** Open \`${DMG_NAME}\` and drag **\`CatCursor.app\`** into **\`Applications\`**.
-          2. **Windows 10/11 x64:** Download \`${WIN_NAME}\` and run it directly; no installer or administrator rights are required.
-          3. Because the macOS build is ad-hoc signed (not notarized with a paid Apple Developer ID), if macOS Gatekeeper blocks the first launch, run once in Terminal:
-
-          \`\`\`bash
-          xattr -dr com.apple.quarantine /Applications/CatCursor.app
-          open /Applications/CatCursor.app
-          \`\`\`
-
-          For global click and scroll reactions across third-party apps on macOS, grant **Accessibility** permission (\`System Settings -> Privacy & Security -> Accessibility\`).
-          EOF
-
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" \
-              "dist/${DMG_NAME}" \
-              "dist/${ZIP_NAME}" \
-              "dist/${WIN_NAME}" \
-              "dist/SHA256SUMS.txt" \
-              --clobber
-          else
-            gh release create "${TAG}" \
-              "dist/${DMG_NAME}" \
-              "dist/${ZIP_NAME}" \
-              "dist/${WIN_NAME}" \
-              "dist/SHA256SUMS.txt" \
-              --title "Cat Cursor ${TAG}" \
-              --notes-file dist/release-notes.md \
-              --generate-notes
-          fi
+          The macOS source archive includes `macOS/`, its local `Shared/` package dependency, and the MIT license. Build instructions are in the archived README files.
+          "@
+          $notes | Set-Content -Encoding utf8 dist/release-notes.md
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG "dist/$exe" "dist/$source" dist/SHA256SUMS.txt --clobber
+            if ($LASTEXITCODE -ne 0) { throw 'Release asset upload failed.' }
+            gh release edit $env:TAG --notes-file dist/release-notes.md
+          } else {
+            gh release create $env:TAG "dist/$exe" "dist/$source" dist/SHA256SUMS.txt --title "Cat Cursor $env:TAG" --notes-file dist/release-notes.md
+          }
+          if ($LASTEXITCODE -ne 0) { throw 'GitHub Release publishing failed.' }

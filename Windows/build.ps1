@@ -3,12 +3,9 @@ param(
     [string]$Version = '1.0.3'
 )
 $ErrorActionPreference = 'Stop'
-$Version = $Version.Trim()
-if ($Version -match '^[vV]') { $Version = $Version.Substring(1) }
-if ($Version -notmatch '^(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){2}$' -or
-    ($Version.Split('.') | Where-Object { [int]$_ -gt 65535 })) {
-    throw "Invalid version '$Version'. Use X.Y.Z with each component in 0..65535."
-}
+ . "$PSScriptRoot\Version.ps1"
+$Version = ConvertTo-CatCursorVersion $Version
+
 $fileVersion = "${Version}.0"
 $root = Split-Path $PSScriptRoot -Parent
 $compiler = $null

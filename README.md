@@ -121,16 +121,11 @@ Unlike conventional cursor replacements that swap flat bitmap sheets, `CatCursor
 
 ### Installing the macOS app
 
-Check [this repository’s releases](https://github.com/hewinloose/cat-cursor/releases) for available downloads. If there is no macOS package for your version, follow the source build instructions below.
+Check [this repository’s releases](https://github.com/hewinloose/cat-cursor/releases) for available downloads. A prebuilt macOS app is not currently provided. Releases include a `.7z` archive of the macOS source code, which you can build using the instructions in the extracted README.
 
-1. Download the `.dmg` or `.zip` file for macOS.
-2. Open the disk image or extract the archive, then drag **`CatCursor.app`** into **`Applications`**.
-3. Because the app is ad-hoc signed (not notarized with a paid Apple Developer ID), if macOS Gatekeeper blocks the first launch, clear the quarantine attribute once:
+1. Download and extract `CatCursor-vX.Y.Z-macos-source.7z`.
+2. Follow `README.md` or `README_CN.md` in the extracted archive to build the app.
 
-```bash
-xattr -dr com.apple.quarantine /Applications/CatCursor.app
-open /Applications/CatCursor.app
-```
 
 ### Build from Source
 
