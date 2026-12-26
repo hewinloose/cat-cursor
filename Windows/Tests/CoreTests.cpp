@@ -23,7 +23,7 @@ static void checkYarnPaws(){
         for(int i=0;i<hz/3;i++)cat.tick(step); // Let the sit transition finish.
         int taps=0,lastTap=0,side=0;
         bool extended=false;
-        double beforeTap=0,start=0,middle=0;
+        double beforeTap=0,rollAtHalfSecond=0,rollAtOneSecond=0;
         for(int i=0;i<7*hz;i++){
             f=cat.tick(step);
             assert(f.clip==C::sit&&near(f.pose.pelvis.y,14));
@@ -52,9 +52,13 @@ static void checkYarnPaws(){
                     assert(f.pose.legFL.z<22&&f.pose.legFR.z<22);
                 // Compare equal half-second intervals after both paws have withdrawn.
                 const double roll=-side*f.yarnOffsetX;
-                if(elapsed==hz/2)start=roll;
-                if(elapsed==hz)middle=roll;
-                if(elapsed==hz*3/2)assert(middle-start>roll-middle&&roll-middle>.005*scale);
+                if(elapsed==hz/2)rollAtHalfSecond=roll;
+                if(elapsed==hz)rollAtOneSecond=roll;
+                if(elapsed==hz*3/2){
+                    const double early=rollAtOneSecond-rollAtHalfSecond;
+                    const double late=roll-rollAtOneSecond;
+                    assert(early>late&&late>.005*scale);
+                }
             }
         }
         assert(taps==6);
