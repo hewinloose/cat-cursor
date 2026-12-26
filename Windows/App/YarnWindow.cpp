@@ -73,7 +73,9 @@ void YarnWindow::update() {
     POINT p{};
     if (held && GetCursorPos(&p)) {
         move(p);
-        if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) release();
+        // WM_LBUTTONDOWN is logical, but GetAsyncKeyState reads physical buttons.
+        const int primary = GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON;
+        if (!(GetAsyncKeyState(primary) & 0x8000)) release();
     }
 }
 
