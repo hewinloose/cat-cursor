@@ -41,7 +41,7 @@ class Desktop {
     LeftButtonInput left;
     Settings settings=Settings::load();
     YarnWindow yarn{settings};
-    bool yarnHotkey=false;
+    int yarnHotkeyId=0;
     Screen screen;
     CatStateMachine brain{screen.pointer(),config(),mode(),ppu()};
     WheelInput wheel;
@@ -89,6 +89,20 @@ class Desktop {
         yarn.start();
     }
     void play(CatClip clip){if(paused)toggle();stopYarn();release();demo.start(brain,clip);}
+    bool bindYarn(YarnShortcut shortcut){
+        if(yarnHotkeyId && settings.yarnShortcut==shortcut)return true;
+        if(shortcut==YarnShortcut{MOD_CONTROL|MOD_ALT,'P'})return false;
+        // Reserve the new binding before releasing the old one, including on conflicts.
+        const int next=yarnHotkeyId==2?3:2;
+        if(!RegisterHotKey(host,next,shortcut.modifiers|MOD_NOREPEAT,shortcut.key))return false;
+        if(yarnHotkeyId)UnregisterHotKey(host,yarnHotkeyId);
+        yarnHotkeyId=next;
+        if(settings.yarnShortcut!=shortcut){
+            settings.yarnShortcut=shortcut;
+            settings.save();
+        }
+        return true;
+    }
     void showPanel(){
         release();
         if(!panel)panel=std::make_unique<Panel>(settings,[this]{
@@ -101,15 +115,16 @@ class Desktop {
             brain.handleVolumeChange(level,level<=.01f);
         },[this](CatSoundCue cue){
             audio.preview(cue,CatCoat(settings.coat),settings.audio,settings.volume/100.);
-        });
+        },[this](YarnShortcut shortcut){return bindYarn(shortcut);});
         panel->show();
     }
     void menu(){
         release();menuOpen=true;HMENU root=CreatePopupMenu(),actions=CreatePopupMenu();
         AppendMenuW(root,MF_STRING,1,L"设置与动作…");
         AppendMenuW(root,MF_STRING,2,paused?(hotkey?L"继续陪伴\tCtrl+Alt+P":L"继续陪伴"):(hotkey?L"暂停陪伴\tCtrl+Alt+P":L"暂停陪伴"));
-        AppendMenuW(root,MF_STRING,4,yarn.active()?(yarnHotkey?L"回到鼠标\tCtrl+Alt+Y":L"回到鼠标"):
-                                                   (yarnHotkey?L"玩毛线球\tCtrl+Alt+Y":L"玩毛线球"));
+        std::wstring yarnItem=yarn.active()?L"回到鼠标":L"玩毛线球";
+        if(yarnHotkeyId)yarnItem+=L"\t"+settings.yarnShortcut.label();
+        AppendMenuW(root,MF_STRING,4,yarnItem.c_str());
         for(auto clip:{CatClip::meow,CatClip::purrAndTurn,CatClip::spinAndFall,CatClip::stretch,CatClip::roll,CatClip::sleep})
             AppendMenuW(actions,MF_STRING,10+int(clip),clipNames[int(clip)]);
         AppendMenuW(root,MF_POPUP,reinterpret_cast<UINT_PTR>(actions),L"逗猫");
@@ -191,7 +206,10 @@ class Desktop {
             if(msg==self->taskbar){self->notify(NIM_ADD);return 0;}
             switch(msg){
             case WM_TIMER:if(wp==1)self->tick();return 0;
-            case WM_HOTKEY:if(wp==1)self->toggle();else if(wp==2)self->toggleYarn();return 0;
+            case WM_HOTKEY:
+                if(wp==1)self->toggle();
+                else if(self->yarnHotkeyId && wp==WPARAM(self->yarnHotkeyId))self->toggleYarn();
+                return 0;
             case WM_INPUT:self->input(reinterpret_cast<HRAWINPUT>(lp));break;
             case openSettings:self->showPanel();return 0;
             case trayEvent:
@@ -216,7 +234,7 @@ public:
         tray.cbSize=sizeof(tray);tray.hWnd=host;tray.uID=1;tray.uFlags=NIF_TIP|NIF_MESSAGE|NIF_ICON;
         tray.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(1));tray.uCallbackMessage=trayEvent;notify(NIM_ADD);
         hotkey=RegisterHotKey(host,1,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,'P');
-        yarnHotkey=RegisterHotKey(host,2,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,'Y');
+        bindYarn(settings.yarnShortcut);
         RAWINPUTDEVICE mouse{1,2,RIDEV_INPUTSINK,host};
         if(!RegisterRawInputDevices(&mouse,1,sizeof(mouse)))throw std::runtime_error("Raw Input initialization failed");
         last=Clock::now();SetTimer(host,1,16,nullptr);
@@ -228,7 +246,11 @@ public:
         return int(msg.wParam);
     }
     ~Desktop(){
-        if(host){KillTimer(host,1);UnregisterHotKey(host,1);UnregisterHotKey(host,2);notify(NIM_DELETE);}
+        if(host){
+            KillTimer(host,1);UnregisterHotKey(host,1);
+            if(yarnHotkeyId)UnregisterHotKey(host,yarnHotkeyId);
+            notify(NIM_DELETE);
+        }
         panel.reset();if(dot)DestroyWindow(dot);if(overlay)DestroyWindow(overlay);if(host)DestroyWindow(host);
     }
 };

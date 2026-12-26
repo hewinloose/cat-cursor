@@ -14,6 +14,7 @@
 
 #include <windows.h>
 #include <shlobj.h>
+#include "YarnShortcut.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -21,6 +22,15 @@
 #include <string_view>
 
 namespace cat {
+const YarnShortcut defaultYarnShortcut{MOD_ALT, 'M'};
+
+std::wstring YarnShortcut::label() const {
+    for (auto choice : yarnModifiers) {
+        if (choice.flags == modifiers) return std::wstring(choice.label) + L"+" + wchar_t(key);
+    }
+    return {};
+}
+
 namespace {
 
 constexpr int clampInt(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
@@ -240,6 +250,17 @@ void parseIni(std::string_view text, Settings& settings) {
             if (parseIntStrict(value, number)) yarnX = number;
         } else if (equalsIgnoreCase(key, "yarnY")) {
             if (parseIntStrict(value, number)) yarnY = number;
+        } else if (equalsIgnoreCase(key, "yarnHotkey") && !value.empty()) {
+            const char letter = value.back();
+            if (yarnKeys.find(letter) == std::string_view::npos) continue;
+            for (auto choice : yarnModifiers) {
+                const YarnShortcut candidate{choice.flags, letter};
+                const auto label = candidate.label();
+                if (std::equal(value.begin(), value.end(), label.begin(), label.end())) {
+                    settings.yarnShortcut = candidate;
+                    break;
+                }
+            }
         }
     }
     if (yarnX && yarnY) settings.yarnSpot = Point{double(*yarnX), double(*yarnY)};
@@ -260,6 +281,8 @@ std::string serialize(const Settings& settings) {
     out += "wheel=" + std::string(boolText(settings.wheel)) + "\n";
     out += "reactToVolume=" + std::string(boolText(settings.reactToVolume)) + "\n";
     out += "rest=" + std::string(boolText(settings.rest)) + "\n";
+    const auto shortcut = settings.yarnShortcut.label();
+    out += "yarnHotkey=" + std::string(shortcut.begin(), shortcut.end()) + "\n";
     if (settings.yarnSpot) {
         out += "yarnX=" + std::to_string(std::lround(settings.yarnSpot->x)) + "\n";
         out += "yarnY=" + std::to_string(std::lround(settings.yarnSpot->y)) + "\n";

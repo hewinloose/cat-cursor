@@ -24,6 +24,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <commctrl.h>
+#include "YarnShortcut.h"
 
 // Direct2D's render target has a DrawText method, but <windows.h> defines a
 // DrawText macro. Clear it before d2d1.h (pulled in by CatRenderer.h) is parsed.
@@ -105,7 +106,8 @@ constexpr int kCompassSlots[9] = {0, 1, 2, 3, -1, 4, 5, 6, 7};
 
 enum : int {
     ID_COAT = 101, ID_SIZE = 102, ID_FOLLOW = 103, ID_DOT = 104, ID_VOLUME = 105,
-    ID_AUDIO = 106, ID_REACT = 107, ID_SHAKE = 108, ID_WHEEL = 109, ID_REST = 110
+    ID_AUDIO = 106, ID_REACT = 107, ID_SHAKE = 108, ID_WHEEL = 109, ID_REST = 110,
+    ID_YARN_MODS = 111, ID_YARN_KEY = 112, ID_YARN_APPLY = 113, ID_YARN_RESET = 114
 };
 
 enum : int {
@@ -167,6 +169,8 @@ struct Panel::Impl {
     std::function<void(CatClip)> play_;
     std::function<void(float)> sandboxVolume_;
     std::function<void(CatSoundCue)> previewSound_;
+    std::function<bool(YarnShortcut)> bindYarn_;
+    bool yarnBound_ = false;
 
     HWND hwnd_ = nullptr;
     HWND stage_ = nullptr;
@@ -189,6 +193,8 @@ struct Panel::Impl {
     HWND coatCombo_ = nullptr, followCombo_ = nullptr, dotCombo_ = nullptr;
     HWND sizeSlider_ = nullptr, volumeSlider_ = nullptr;
     HWND audioCheck_ = nullptr, reactCheck_ = nullptr, shakeCheck_ = nullptr, wheelCheck_ = nullptr, restCheck_ = nullptr;
+    HWND yarnTitle_ = nullptr, yarnMods_ = nullptr, yarnKey_ = nullptr, yarnPlus_ = nullptr;
+    HWND yarnApply_ = nullptr, yarnReset_ = nullptr, yarnStatus_ = nullptr;
 
     // Direct2D / DirectWrite resources.
     ID2D1Factory* d2d_ = nullptr;
@@ -262,9 +268,11 @@ struct Panel::Impl {
     bool qpcValid_ = false;
 
     Impl(Settings& settings, std::function<void()> changed, std::function<void(CatClip)> play,
-         std::function<void(float)> sandboxVolume, std::function<void(CatSoundCue)> previewSound)
+         std::function<void(float)> sandboxVolume, std::function<void(CatSoundCue)> previewSound,
+         std::function<bool(YarnShortcut)> bindYarn)
         : settings_(settings), changed_(std::move(changed)), play_(std::move(play)),
-          sandboxVolume_(std::move(sandboxVolume)), previewSound_(std::move(previewSound)) {
+          sandboxVolume_(std::move(sandboxVolume)), previewSound_(std::move(previewSound)),
+          bindYarn_(std::move(bindYarn)) {
         QueryPerformanceFrequency(&qpcFreq_);
         initialize();
     }
@@ -497,6 +505,9 @@ struct Panel::Impl {
         set(shakeCheck_, bodyFont_);
         set(wheelCheck_, bodyFont_);
         set(restCheck_, bodyFont_);
+        set(yarnTitle_, sectionFont_);
+        for (auto h : {yarnMods_, yarnPlus_, yarnKey_, yarnApply_, yarnReset_}) set(h, bodyFont_);
+        set(yarnStatus_, smallFont_);
         set(hint1_, smallFont_);
         set(hint2_, smallFont_);
     }
@@ -517,7 +528,7 @@ struct Panel::Impl {
         volumeLabel_ = makeStatic(L"音量", SS_LEFT | SS_CENTERIMAGE);
         valueSize_ = makeStatic(L"100%", SS_RIGHT | SS_CENTERIMAGE);
         valueVolume_ = makeStatic(L"65%", SS_RIGHT | SS_CENTERIMAGE);
-        hint1_ = makeStatic(L"修改即时生效并自动保存。", SS_LEFT | SS_CENTERIMAGE);
+        hint1_ = makeStatic(L"快捷键需点击应用，其他修改自动保存。", SS_LEFT | SS_CENTERIMAGE);
         hint2_ = makeStatic(L"关闭窗口后，桌面猫咪继续陪伴。", SS_LEFT | SS_CENTERIMAGE);
 
         auto makeCombo = [&](int id, const wchar_t* const* items, int count) -> HWND {
@@ -550,6 +561,24 @@ struct Panel::Impl {
         shakeCheck_ = makeCheck(ID_SHAKE, L"晃动逗猫");
         wheelCheck_ = makeCheck(ID_WHEEL, L"滚轮翻滚");
         restCheck_ = makeCheck(ID_REST, L"闲置入睡");
+
+        yarnTitle_ = makeStatic(L"玩毛线球快捷键", SS_LEFT | SS_CENTERIMAGE);
+        yarnMods_ = makeCombo(ID_YARN_MODS, nullptr, 0);
+        for (auto choice : yarnModifiers)
+            SendMessageW(yarnMods_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(choice.label));
+        yarnPlus_ = makeStatic(L"+", SS_CENTER | SS_CENTERIMAGE);
+        yarnKey_ = makeCombo(ID_YARN_KEY, nullptr, 0);
+        for (char key : yarnKeys) {
+            const wchar_t text[] = {wchar_t(key), 0};
+            SendMessageW(yarnKey_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text));
+        }
+        auto makeButton = [&](int id, const wchar_t* text) {
+            return CreateWindowExW(0, L"BUTTON", text, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+                                   0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), inst_, nullptr);
+        };
+        yarnApply_ = makeButton(ID_YARN_APPLY, L"应用");
+        yarnReset_ = makeButton(ID_YARN_RESET, L"恢复默认");
+        yarnStatus_ = makeStatic(L"", SS_LEFT | SS_CENTERIMAGE);
 
         stage_ = CreateWindowExW(0, kStageClass, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
                                  0, 0, 10, 10, hwnd_, nullptr, inst_, this);
@@ -593,6 +622,13 @@ struct Panel::Impl {
         place(shakeCheck_, 24, 380, 140, 24);
         place(wheelCheck_, 168, 380, 152, 24);
         place(restCheck_, 24, 410, 140, 24);
+        place(yarnTitle_, 25, 452, 190, 24);
+        place(yarnReset_, 232, 450, 88, 26);
+        place(yarnMods_, 25, 486, 135, 210);
+        place(yarnPlus_, 160, 486, 22, 24);
+        place(yarnKey_, 182, 486, 58, 260);
+        place(yarnApply_, 248, 484, 72, 27);
+        place(yarnStatus_, 25, 516, 300, 22);
         place(hint1_, 25, ch - 48, 300, 18);
         place(hint2_, 25, ch - 28, 300, 18);
 
@@ -617,6 +653,32 @@ struct Panel::Impl {
         };
         accent(97);
         accent(285);
+        accent(457);
+    }
+
+    void showYarnStatus(bool conflict = false) {
+        std::wstring text;
+        if (!yarnBound_) text = L"快捷键不可用，请换一个组合或用托盘菜单。";
+        else text = (conflict ? L"新组合不可用，仍使用 " : L"当前：") + settings_.yarnShortcut.label();
+        SetWindowTextW(yarnStatus_, text.c_str());
+    }
+
+    void applyYarnShortcut(YarnShortcut shortcut) {
+        if (!bindYarn_(shortcut)) {
+            showYarnStatus(true);
+            return;
+        }
+        yarnBound_ = true;
+        syncYarnShortcut();
+    }
+
+    void syncYarnShortcut() {
+        const auto shortcut = settings_.yarnShortcut;
+        for (size_t i = 0; i < std::size(yarnModifiers); ++i) {
+            if (yarnModifiers[i].flags == shortcut.modifiers) SendMessageW(yarnMods_, CB_SETCURSEL, i, 0);
+        }
+        SendMessageW(yarnKey_, CB_SETCURSEL, yarnKeys.find(shortcut.key), 0);
+        showYarnStatus();
     }
 
     void syncControls() {
@@ -632,6 +694,8 @@ struct Panel::Impl {
         setCheck(shakeCheck_, settings_.shake);
         setCheck(wheelCheck_, settings_.wheel);
         setCheck(restCheck_, settings_.rest);
+        yarnBound_ = bindYarn_(settings_.yarnShortcut);
+        syncYarnShortcut();
         std::wstring sv = percentText(clampInt(settings_.size, 60, 160));
         std::wstring vv = percentText(clampInt(settings_.volume, 0, 100));
         SetWindowTextW(valueSize_, sv.c_str());
@@ -648,6 +712,20 @@ struct Panel::Impl {
             }
         };
         switch (id) {
+        case ID_YARN_MODS:
+        case ID_YARN_KEY:
+            if (code == CBN_SELCHANGE) showYarnStatus();
+            break;
+        case ID_YARN_APPLY: {
+            if (code != BN_CLICKED) break;
+            const auto mods = SendMessageW(yarnMods_, CB_GETCURSEL, 0, 0);
+            const auto key = SendMessageW(yarnKey_, CB_GETCURSEL, 0, 0);
+            if (mods != CB_ERR && key != CB_ERR) applyYarnShortcut({yarnModifiers[mods].flags, yarnKeys[key]});
+            break;
+        }
+        case ID_YARN_RESET:
+            if (code == BN_CLICKED) applyYarnShortcut(defaultYarnShortcut);
+            break;
         case ID_COAT: {
             if (code != CBN_SELCHANGE) break;
             int sel = static_cast<int>(SendMessageW(coatCombo_, CB_GETCURSEL, 0, 0));
@@ -1908,9 +1986,10 @@ struct Panel::Impl {
 // Panel public API.
 
 Panel::Panel(Settings& settings, std::function<void()> changed, std::function<void(CatClip)> play,
-             std::function<void(float)> sandboxVolume, std::function<void(CatSoundCue)> previewSound)
+             std::function<void(float)> sandboxVolume, std::function<void(CatSoundCue)> previewSound,
+             std::function<bool(YarnShortcut)> bindYarn)
     : impl(std::make_unique<Impl>(settings, std::move(changed), std::move(play),
-                                  std::move(sandboxVolume), std::move(previewSound))) {}
+                                  std::move(sandboxVolume), std::move(previewSound), std::move(bindYarn))) {}
 
 Panel::~Panel() = default;
 
