@@ -13,6 +13,7 @@ class YarnWindow {
     bool moved = false;
     static LRESULT CALLBACK proc(HWND,UINT,WPARAM,LPARAM);
     void move(POINT cursor);
+    void release();
     void place(POINT desired, bool useCorner = false);
 public:
     explicit YarnWindow(Settings& settings);
@@ -22,8 +23,8 @@ public:
     POINT target() const { return spot; }
     void start();
     void fit() { place(spot); }
-    void hide(bool stop);
-    void release();
+    void suspend();
+    void stop() { suspend(); playing = false; }
     void update();
     void draw(double pixelsPerUnit, double travel);
 };

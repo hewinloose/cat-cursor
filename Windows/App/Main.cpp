@@ -5,7 +5,7 @@
 #include "../Graphics/Bitmap.h"
 #include <commctrl.h>
 #include <shellapi.h>
-#include <shellscalingapi.h>
+#include "MonitorScale.h"
 #include <algorithm>
 #include <chrono>
 #include <stdexcept>
@@ -26,8 +26,7 @@ struct Screen {
     Point pointer(std::optional<POINT> focus={}){
         POINT p{};GetCursorPos(&p);auto m=MonitorFromPoint(focus.value_or(p),MONITOR_DEFAULTTONEAREST);
         if(m!=monitor){
-            auto before=logical(p);monitor=m;UINT x=96,y=96;
-            if(SUCCEEDED(GetDpiForMonitor(m,MDT_EFFECTIVE_DPI,&x,&y))&&x)dpi=x/96.;
+            auto before=logical(p);monitor=m;dpi=monitorScale(m);
             origin={before.x-p.x/dpi,before.y+p.y/dpi};
         }
         return logical(p);
@@ -70,7 +69,7 @@ class Desktop {
     void release(){left.release(brain);}
     void toggle(){
         paused=!paused;release();notify(NIM_MODIFY);
-        if(paused){KillTimer(host,1);ShowWindow(overlay,SW_HIDE);ShowWindow(dot,SW_HIDE);yarn.hide(false);audio.stop();}
+        if(paused){KillTimer(host,1);ShowWindow(overlay,SW_HIDE);ShowWindow(dot,SW_HIDE);yarn.suspend();audio.stop();}
         else{
             float v=0;bool mute=false;audio.volumeChanged(v,mute);
             last=Clock::now();SetTimer(host,1,16,nullptr);
@@ -78,7 +77,7 @@ class Desktop {
     }
     void stopYarn(){
         if(!yarn.active())return;
-        yarn.hide(true);
+        yarn.stop();
         brain.updatePointer(pointer(),mode(),ppu());
         brain.setYarnTarget(std::nullopt);
     }

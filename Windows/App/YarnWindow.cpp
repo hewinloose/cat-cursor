@@ -1,5 +1,5 @@
 #include "YarnWindow.h"
-#include <shellscalingapi.h>
+#include "MonitorScale.h"
 #include <windowsx.h>
 #include <algorithm>
 #include <stdexcept>
@@ -28,9 +28,7 @@ void YarnWindow::place(POINT desired, bool useCorner) {
     info.cbSize = sizeof(info);
     if (!GetMonitorInfoW(monitor, &info)) return;
     const auto& r = info.rcWork;
-    UINT x = 96, y = 96;
-    GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &x, &y);
-    const double scale = settings.size / 100. * (x / 96.);
+    const double scale = settings.size / 100. * monitorScale(monitor);
     // Reserve room above the ball for the sitting cat, and to either side for the tail.
     const long side = std::min((r.right-r.left)/2, lround(62*scale+6));
     const long top = std::min((r.bottom-r.top)/2, lround(80*scale+6));
@@ -49,10 +47,9 @@ void YarnWindow::start() {
     playing = true;
 }
 
-void YarnWindow::hide(bool stop) {
+void YarnWindow::suspend() {
     release();
     ShowWindow(window, SW_HIDE);
-    if (stop) playing = false;
 }
 
 void YarnWindow::move(POINT cursor) {
