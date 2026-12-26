@@ -1,0 +1,38 @@
+#pragma once
+
+#include <functional>
+#include <memory>
+
+#include "Settings.h"
+
+// Minimal forward declaration of the Win32 HWND handle so this header does not
+// have to include <windows.h> (which would define the DrawText macro before
+// Direct2D headers are parsed).
+struct HWND__;
+typedef struct HWND__* HWND;
+
+namespace cat {
+
+// Pure Win32 settings + interactive action inspector window.
+// Owns the top-level settings window and an embedded Direct2D preview surface.
+// Create, show and destroy on the owning UI thread only.
+class Panel {
+public:
+    Panel(Settings& settings, std::function<void()> changed, std::function<void(CatClip)> play,
+          std::function<void(float)> sandboxVolume);
+    ~Panel();
+
+    Panel(const Panel&) = delete;
+    Panel& operator=(const Panel&) = delete;
+
+    // Shows / restores the window and starts preview animation.
+    void show();
+    // Top-level window handle (valid after construction, null after destruction).
+    HWND hwnd() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl;
+};
+
+} // namespace cat

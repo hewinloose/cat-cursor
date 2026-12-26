@@ -2,7 +2,7 @@
 
 # Cat Cursor
 
-**A desktop cat that follows your cursor, with separate macOS (Swift) and Windows (C#) apps.**
+**A desktop cat that follows your cursor, with separate macOS (Swift) and Windows (C++20, Win32 and Direct2D) apps.**
 
 <p>
   <a href="README.md"><strong>English</strong></a>
@@ -208,8 +208,10 @@ cat-cursor/
 │   ├── Tests/                    # Swift unit tests
 │   └── scripts/build-app.sh      # Build, bundle and sign the app
 ├── Windows/
-│   ├── Sources/                  # C# companion, renderer and controls
-│   ├── Tests/                    # Rendering regression checks
+│   ├── Core/                     # Skeleton, procedural animation and behavior
+│   ├── Graphics/                 # SDF, contours, decals and Direct2D drawing
+│   ├── App/                      # Win32 overlay, tray, settings and audio
+│   ├── Tests/                    # Geometry and interaction regression checks
 │   ├── build.ps1                 # Build the standalone EXE
 │   └── README.md                 # Windows usage and build guide
 ├── Shared/

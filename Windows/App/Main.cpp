@@ -1,0 +1,216 @@
+#include "Panel.h"
+#include "Audio.h"
+#include "../Core/CatStateMachine.h"
+#include "../Graphics/Bitmap.h"
+#include <commctrl.h>
+#include <shellapi.h>
+#include <shellscalingapi.h>
+#include <algorithm>
+#include <chrono>
+#include <stdexcept>
+#include <string_view>
+
+namespace cat {
+namespace {
+constexpr wchar_t hostClass[]=L"CatCursor.Native.Host",layerClass[]=L"CatCursor.Native.Layer";
+constexpr UINT trayEvent=WM_APP+1,openSettings=WM_APP+2;
+using Clock=std::chrono::steady_clock;
+struct Screen {
+    HMONITOR monitor=nullptr;
+    double dpi=1;
+    // Anchor the new coordinate system at the crossing point to avoid a velocity spike on mixed-DPI desktops.
+    Point origin{};
+    Point logical(POINT p)const{return {origin.x+p.x/dpi,origin.y-p.y/dpi};}
+    POINT physical(Point p)const{return {lround((p.x-origin.x)*dpi),lround((origin.y-p.y)*dpi)};}
+    Point pointer(){
+        POINT p{};GetCursorPos(&p);auto m=MonitorFromPoint(p,MONITOR_DEFAULTTONEAREST);
+        if(m!=monitor){
+            auto before=logical(p);monitor=m;UINT x=96,y=96;
+            if(SUCCEEDED(GetDpiForMonitor(m,MDT_EFFECTIVE_DPI,&x,&y))&&x)dpi=x/96.;
+            origin={before.x-p.x/dpi,before.y+p.y/dpi};
+        }
+        return logical(p);
+    }
+};
+class Desktop {
+    HINSTANCE instance=GetModuleHandleW(nullptr);
+    HWND host=nullptr,overlay=nullptr,dot=nullptr;
+    NOTIFYICONDATAW tray{};
+    UINT taskbar=RegisterWindowMessageW(L"TaskbarCreated");
+    bool paused=false,menuOpen=false,left=false,hotkey=false;
+    Settings settings=Settings::load();
+    Screen screen;
+    CatStateMachine brain{screen.pointer(),config(),mode(),ppu()};
+    Bitmap catImage,dotImage;
+    Audio audio;
+    std::unique_ptr<Panel> panel;
+    Clock::time_point last{},lastVolume{};
+    Point lastPointer{};
+    double dotScale=0;
+    int dotStyle=0;
+    CatBehaviorConfig config()const{return {settings.reactToVolume,settings.shake,settings.wheel,settings.rest};}
+    CursorFollowMode mode()const{return settings.companion?CursorFollowMode::companion:CursorFollowMode::onPointer;}
+    double ppu()const{return 46.*settings.size/100;}
+    void notify(DWORD op){
+        lstrcpynW(tray.szTip,paused?L"Cat Cursor · 已暂停":L"Cat Cursor · 单击设置，右键菜单",ARRAYSIZE(tray.szTip));
+        Shell_NotifyIconW(op,&tray);
+    }
+    void release(){if(left||brain.isDragging)brain.handleLeftUp();left=false;}
+    void toggle(){
+        paused=!paused;release();notify(NIM_MODIFY);
+        if(paused){KillTimer(host,1);ShowWindow(overlay,SW_HIDE);ShowWindow(dot,SW_HIDE);audio.stop();}
+        else{
+            float v=0;bool mute=false;audio.volumeChanged(v,mute);
+            last=Clock::now();SetTimer(host,1,16,nullptr);
+        }
+    }
+    void play(CatClip clip){if(paused)toggle();release();brain.triggerManualClip(clip);}
+    void showPanel(){
+        release();
+        if(!panel)panel=std::make_unique<Panel>(settings,[this]{
+            brain.config=config();if(!settings.audio)audio.stop();settings.save();
+        },[this](CatClip clip){play(clip);},[this](float level){
+            if(paused)toggle();
+            brain.handleVolumeChange(level,level<=.01f);
+        });
+        panel->show();
+    }
+    void menu(){
+        release();menuOpen=true;HMENU root=CreatePopupMenu(),actions=CreatePopupMenu();
+        AppendMenuW(root,MF_STRING,1,L"设置与动作…");
+        AppendMenuW(root,MF_STRING,2,paused?(hotkey?L"继续陪伴\tCtrl+Alt+P":L"继续陪伴"):(hotkey?L"暂停陪伴\tCtrl+Alt+P":L"暂停陪伴"));
+        for(int i=0;i<17;i++)AppendMenuW(actions,MF_STRING,10+i,clipNames[i]);
+        AppendMenuW(root,MF_POPUP,reinterpret_cast<UINT_PTR>(actions),L"逗猫");
+        AppendMenuW(root,MF_SEPARATOR,0,nullptr);AppendMenuW(root,MF_STRING,3,L"退出 Cat Cursor");
+        POINT p{};GetCursorPos(&p);SetForegroundWindow(host);
+        int cmd=TrackPopupMenu(root,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,host,nullptr);
+        DestroyMenu(root);menuOpen=false;PostMessageW(host,WM_NULL,0,0);
+        if(cmd==1)showPanel();else if(cmd==2)toggle();else if(cmd==3)PostQuitMessage(0);
+        else if(cmd>=10&&cmd<27)play(CatClip(cmd-10));
+    }
+    void input(HRAWINPUT handle){
+        if(paused||menuOpen)return;
+        RAWINPUT raw{};UINT size=sizeof(raw);
+        if(GetRawInputData(handle,RID_INPUT,&raw,&size,sizeof(RAWINPUTHEADER))==UINT(-1)||raw.header.dwType!=RIM_TYPEMOUSE)return;
+        auto& m=raw.data.mouse;auto flags=m.usButtonFlags;
+        if(flags&RI_MOUSE_LEFT_BUTTON_UP)release();
+        if(!flags&&!left)return;
+        auto p=screen.pointer();
+        // Like the Swift local + global monitors, process panel input here exactly once.
+        brain.updatePointer(p,mode(),ppu());
+        if(flags&RI_MOUSE_LEFT_BUTTON_DOWN){left=true;brain.handleLeftClick(p);}
+        else if(left&&(m.lLastX||m.lLastY))brain.handleLeftDrag(p);
+        if(flags&RI_MOUSE_RIGHT_BUTTON_DOWN)brain.handleRightClick();
+        if(flags&RI_MOUSE_MIDDLE_BUTTON_DOWN)brain.handleMiddleClick();
+        double delta=short(m.usButtonData)/double(WHEEL_DELTA);
+        if(flags&RI_MOUSE_WHEEL)brain.handleScroll(0,delta);
+        if(flags&RI_MOUSE_HWHEEL)brain.handleScroll(delta,0);
+    }
+    void pointerDot(Point p){
+        if(!settings.dot){if(IsWindowVisible(dot))ShowWindow(dot,SW_HIDE);return;}
+        bool redraw=dotStyle!=settings.dot||dotScale!=screen.dpi;
+        if(redraw){
+            dotScale=screen.dpi;dotStyle=settings.dot;int size=2*int(ceil(17*dotScale));
+            auto rt=dotImage.begin(size,size);Canvas c(rt);c.transform(D2D1::Matrix3x2F::Scale(float(dotScale),float(dotScale))*D2D1::Matrix3x2F::Translation(size*.5f,size*.5f));
+            if(dotStyle==1){
+                c.ellipse({0,.8},7.8,7.8,rgb(0,.14));c.ellipse({},5.4,5.4,rgb(0x050505,.98));c.ring({},5.4,5.4,rgb(0xffffff,.98),2.6);
+            }else{
+                D2D1_GRADIENT_STOP stops[]={{0,rgba(.98,.22,.22,.52)},{2.f/14.5f,rgba(.98,.22,.22,.52)},{1,rgba(.98,.22,.22,0)}};
+                ComPtr<ID2D1GradientStopCollection> gradient;ComPtr<ID2D1RadialGradientBrush> glow;
+                if(SUCCEEDED(rt->CreateGradientStopCollection(stops,3,&gradient))&&SUCCEEDED(rt->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties({},{},14.5f,14.5f),gradient.Get(),&glow)))
+                    rt->FillEllipse(D2D1::Ellipse({},14.5f,14.5f),glow.Get());
+                c.ellipse({},5,5,rgba(.96,.19,.22));c.ring({},5,5,rgb(0xffffff,.95),2);c.ellipse({},1.9,1.9,rgba(1,.92,.92,.95));
+            }
+            dotImage.end();
+        }
+        if(redraw||p!=lastPointer||!IsWindowVisible(dot))dotImage.present(dot,screen.physical(p));
+    }
+    void tick(){
+        if(paused)return;
+        auto now=Clock::now();double dt=std::chrono::duration<double>(now-last).count();last=now;
+        auto p=screen.pointer();
+        if((left||brain.isDragging)&&!(GetAsyncKeyState(VK_LBUTTON)&0x8000))release();
+        brain.updatePointer(p,mode(),ppu());
+        if(now-lastVolume>=std::chrono::milliseconds(100)){
+            lastVolume=now;float v=0;bool mute=false;
+            if(audio.volumeChanged(v,mute)&&settings.reactToVolume)brain.handleVolumeChange(v,mute);
+            CURSORINFO info{};info.cbSize=sizeof(info);
+            brain.setSystemBusy(GetCursorInfo(&info)&&(info.hCursor==LoadCursorW(nullptr,IDC_WAIT)||info.hCursor==LoadCursorW(nullptr,IDC_APPSTARTING)));
+        }
+        auto frame=brain.tick(std::clamp(dt,.001,.1));auto coat=CatCoat(settings.coat);
+        audio.update(frame.clip,frame.soundCues,coat,settings.audio,settings.volume/100.);
+        int size=2*int(ceil(130*std::max(.75,settings.size/100.)*screen.dpi));
+        auto rt=catImage.begin(size,size);
+        drawCat(rt,D2D1::RectF(0,0,float(size),float(size)),frame.pose,frame.yaw,ppu()*screen.dpi,{coat});
+        catImage.end();catImage.present(overlay,screen.physical(frame.position));pointerDot(p);lastPointer=p;
+    }
+    static LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
+        if(msg==WM_NCCREATE)SetWindowLongPtrW(wnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams));
+        auto self=reinterpret_cast<Desktop*>(GetWindowLongPtrW(wnd,GWLP_USERDATA));
+        if(self)try{
+            if(msg==self->taskbar){self->notify(NIM_ADD);return 0;}
+            switch(msg){
+            case WM_TIMER:if(wp==1)self->tick();return 0;
+            case WM_HOTKEY:if(wp==1)self->toggle();return 0;
+            case WM_INPUT:self->input(reinterpret_cast<HRAWINPUT>(lp));break;
+            case openSettings:self->showPanel();return 0;
+            case trayEvent:
+                if(lp==WM_LBUTTONUP)self->showPanel();else if(lp==WM_RBUTTONUP)self->menu();return 0;
+            case WM_DISPLAYCHANGE:self->screen.monitor=nullptr;break;
+            case WM_CLOSE:PostQuitMessage(0);return 0;
+            }
+        }catch(...){PostQuitMessage(1);return 0;}
+        return DefWindowProcW(wnd,msg,wp,lp);
+    }
+public:
+    int run(bool settingsOpen){
+        WNDCLASSW wc{};wc.hInstance=instance;wc.lpfnWndProc=proc;wc.lpszClassName=hostClass;RegisterClassW(&wc);
+        host=CreateWindowExW(WS_EX_TOOLWINDOW,hostClass,L"Cat Cursor",WS_POPUP,0,0,0,0,nullptr,nullptr,instance,this);
+        wc.lpfnWndProc=DefWindowProcW;wc.lpszClassName=layerClass;RegisterClassW(&wc);
+        auto layer=[&]{return CreateWindowExW(WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_TOPMOST,
+            layerClass,L"",WS_POPUP,0,0,1,1,nullptr,nullptr,instance,nullptr);};
+        overlay=layer();dot=layer();if(!host||!overlay||!dot)throw std::runtime_error("Window initialization failed");
+        tray.cbSize=sizeof(tray);tray.hWnd=host;tray.uID=1;tray.uFlags=NIF_TIP|NIF_MESSAGE|NIF_ICON;
+        tray.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(1));tray.uCallbackMessage=trayEvent;notify(NIM_ADD);
+        hotkey=RegisterHotKey(host,1,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,'P');
+        RAWINPUTDEVICE mouse{1,2,RIDEV_INPUTSINK,host};
+        if(!RegisterRawInputDevices(&mouse,1,sizeof(mouse)))throw std::runtime_error("Raw Input initialization failed");
+        last=Clock::now();SetTimer(host,1,16,nullptr);
+        if(settingsOpen)showPanel();
+        MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){
+            if(panel&&IsWindowVisible(panel->hwnd())&&IsDialogMessageW(panel->hwnd(),&msg))continue;
+            TranslateMessage(&msg);DispatchMessageW(&msg);
+        }
+        return int(msg.wParam);
+    }
+    ~Desktop(){
+        if(host){KillTimer(host,1);UnregisterHotKey(host,1);notify(NIM_DELETE);}
+        panel.reset();if(dot)DestroyWindow(dot);if(overlay)DestroyWindow(overlay);if(host)DestroyWindow(host);
+    }
+};
+static int launch(int argc,wchar_t** argv){
+    std::wstring_view cmd=argc>1?argv[1]:L"";
+    if(cmd==L"--render-qa-sheet"||cmd==L"--render-ear-sheet"){
+        if(argc!=3)return 2;
+        exportSheet(argv[2],cmd==L"--render-ear-sheet");return 0;
+    }
+    if(cmd==L"--verify-audio")return Audio().loadedCount()==14?0:3;
+    HANDLE mutex=CreateMutexW(nullptr,FALSE,L"Local\\CatCursor.Windows.Desktop");
+    if(!mutex)return 1;
+    if(GetLastError()==ERROR_ALREADY_EXISTS){
+        HWND existing=FindWindowW(hostClass,nullptr);
+        if(existing)PostMessageW(existing,openSettings,0,0);
+        else MessageBoxW(nullptr,L"Cat Cursor 已在运行，请通过托盘退出旧版后再启动。",L"Cat Cursor",MB_OK);
+        CloseHandle(mutex);return 0;
+    }
+    int result=Desktop().run(cmd==L"--settings");CloseHandle(mutex);return result;
+}
+}
+}
+int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
+    INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_STANDARD_CLASSES|ICC_BAR_CLASSES};InitCommonControlsEx(&controls);
+    if(FAILED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)))return 1;
+    int argc=0,result=1;auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);
+    try{if(argv)result=cat::launch(argc,argv);}catch(const std::exception& e){if(argc<2||std::wstring_view(argv[1])==L"--settings")MessageBoxA(nullptr,e.what(),"Cat Cursor",MB_ICONERROR);}
+    LocalFree(argv);CoUninitialize();return result;
+}

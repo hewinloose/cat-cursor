@@ -2,7 +2,7 @@
 
 # Cat Cursor
 
-**跟随鼠标的桌面猫咪伴侣，提供独立的 macOS（Swift）和 Windows（C#）实现。**
+**跟随鼠标的桌面猫咪伴侣，提供独立的 macOS（Swift）和 Windows（C++20、Win32、Direct2D）实现。**
 
 <p>
   <a href="README.md">English</a>
@@ -208,8 +208,10 @@ cat-cursor/
 │   ├── Tests/                    # Swift 单元测试
 │   └── scripts/build-app.sh      # 构建、打包与签名
 ├── Windows/
-│   ├── Sources/                  # C# 桌面伴侣、渲染与设置
-│   ├── Tests/                    # 渲染回归检查
+│   ├── Core/                     # 骨架、程序化动画与行为状态机
+│   ├── Graphics/                 # SDF、轮廓、贴花与 Direct2D 绘制
+│   ├── App/                      # Win32 浮层、托盘、设置与音频
+│   ├── Tests/                    # 几何和交互回归检查
 │   ├── build.ps1                 # 编译并生成单文件 EXE
 │   └── README.md                 # Windows 使用与构建说明
 ├── Shared/
