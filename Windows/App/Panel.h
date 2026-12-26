@@ -30,6 +30,8 @@ public:
     // Top-level window handle (valid after construction, null after destruction).
     HWND hwnd() const;
 
+    // Blank playground space and the volume slider are never grabbable yarn.
+    bool allowsDragAtCursor() const;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl;

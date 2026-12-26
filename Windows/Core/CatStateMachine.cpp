@@ -74,7 +74,7 @@ CatStateMachine::CatStateMachine(
 ) {
     pointerPosition = initialPosition;
     previousPointerPosition = initialPosition;
-    sleepAnchorPointer = initialPosition;
+    restAnchorPointer = initialPosition;
     sitAnchorPointer = initialPosition;
     this->followMode = followMode;
     this->pixelsPerUnit = pixelsPerUnit;
@@ -107,7 +107,7 @@ void CatStateMachine::rebaseScreen(Point anchor, double oldToNewScale) {
     rebase(targetPosition);
     rebase(pointerPosition);
     rebase(previousPointerPosition);
-    rebase(sleepAnchorPointer);
+    rebase(restAnchorPointer);
     rebase(sitAnchorPointer);
     rebase(leftDownPointer);
     // Ground pins and gesture history belong to the previous coordinate system.
@@ -122,6 +122,7 @@ void CatStateMachine::handleLeftClick(Point point) {
 }
 
 void CatStateMachine::handleLeftClick() {
+    if (oneShotIs(CatClip::spinAndFall)) return;
     isLeftMouseDown = true;
     leftDownPointer = pointerPosition;
     isDragging = false;
@@ -130,6 +131,7 @@ void CatStateMachine::handleLeftClick() {
 
 void CatStateMachine::handleLeftDrag(Point point) {
     pointerPosition = point;
+    if (oneShotIs(CatClip::spinAndFall)) return;
     idleDuration = 0;
     isDrowsySitting = false;
     isFascinatedTracking = false;
@@ -172,7 +174,7 @@ void CatStateMachine::handleMiddleClick() {
 }
 
 void CatStateMachine::handleScroll(double deltaX, double deltaY, bool isPrecise, bool isMomentum) {
-    if (!config.reactToScroll) return;
+    if (!config.reactToScroll || oneShotIs(CatClip::spinAndFall)) return;
     if (isDragging) return;
     const double primary = std::abs(deltaY) >= std::abs(deltaX) ? deltaY : deltaX;
     const double mag = std::abs(primary);
@@ -206,7 +208,7 @@ void CatStateMachine::handleScroll(double deltaX, double deltaY, bool isPrecise,
         rollAngularVelocity = clampRange(rollAngularVelocity * 0.45 + stepImpulse, -15.5, 15.5);
     }
 
-    if (!oneShotIs(CatClip::spinAndFall) && !oneShotIs(CatClip::meow)) {
+    if (!oneShotIs(CatClip::meow)) {
         activeOneShot.reset();
         if (rollStage == RollStage::inactive) {
             rollStage = RollStage::rolling;
@@ -232,7 +234,7 @@ void CatStateMachine::handleScroll(double deltaX, double deltaY, bool isPrecise,
 }
 
 void CatStateMachine::handleVolumeChange(float volume, bool muted) {
-    if (!config.reactToVolume) return;
+    if (!config.reactToVolume || oneShotIs(CatClip::spinAndFall)) return;
     idleDuration = 0;
     isDrowsySitting = false;
     isFascinatedTracking = false;
@@ -314,7 +316,7 @@ void CatStateMachine::triggerManualClip(CatClip clip) {
         activeOneShot.reset();
         perchState = PerchState{PerchKind::settled, 0.0};
         idleDuration = 5.0;
-        sleepAnchorPointer = pointerPosition;
+        restAnchorPointer = pointerPosition;
         switchClip(CatClip::sleep);
         break;
     case CatClip::loading:
@@ -353,9 +355,9 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
     previousPointerPosition = pointerPosition;
 
     // Asymmetric deadzones: sleeping ignores tiny <=8.5pt desk bumps; sitting ignores <=3pt micro-noise!
-    const bool isRestingAsleep = (currentClip == CatClip::sleep || currentClip == CatClip::lieDown) && !activeOneShot && !isDragging && rollStage == RollStage::inactive;
-    const double sleepDrift = std::hypot(pointerPosition.x - sleepAnchorPointer.x, pointerPosition.y - sleepAnchorPointer.y);
-    const bool suppressedBySleepDeadzone = isRestingAsleep && sleepDrift < 8.5;
+    const bool isRestingAsleep = currentClip == CatClip::sleep || oneShotIs(CatClip::lieDown);
+    const auto restDrift = [&] { return std::hypot(pointerPosition.x - restAnchorPointer.x, pointerPosition.y - restAnchorPointer.y); };
+    const bool suppressedBySleepDeadzone = isRestingAsleep && restDrift() < 8.5;
 
     const bool isRestingSitting = (currentClip == CatClip::sit) && !activeOneShot && !isDragging && rollStage == RollStage::inactive;
     const double sitDrift = std::hypot(pointerPosition.x - sitAnchorPointer.x, pointerPosition.y - sitAnchorPointer.y);
@@ -369,7 +371,8 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
     if (smoothedPointerSpeed < 2.0) smoothedPointerSpeed = 0;
 
     // 2. Oscillation / teasing / shake detection on raw pointer history
-    if (!isDragging && !suppressedBySleepDeadzone && rollStage == RollStage::inactive) {
+    if (!isDragging && !pendingClick && !oneShotIs(CatClip::spinAndFall) && !oneShotIs(CatClip::purrAndTurn) &&
+        !suppressedBySleepDeadzone && rollStage == RollStage::inactive) {
         recordMotionSample(pointerPosition, rawPointerSpeed);
         analyzeOscillationAndShake(dt, rawPointerSpeed);
     } else {
@@ -380,14 +383,14 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
     }
 
     // 3. Handle Sleep wake-up (gentle nudge-and-stop 8.5..26pt -> full open-eyes + deep stretch; >26pt -> immediate chase!)
-    if (isRestingAsleep && !suppressedBySleepDeadzone && sleepDrift >= 8.5) {
+    if (isRestingAsleep && !suppressedBySleepDeadzone) {
         idleDuration = 0;
         isDrowsySitting = false;
         perchState = PerchState{PerchKind::none, 0.0};
-        if (sleepDrift > 26.0) {
+        if (restDrift() > 26.0) {
             // Cursor moved far away: skip lazy stretch and jump directly into pursuit!
             activeOneShot.reset();
-            isRunningMode = smoothedPointerSpeed > 320.0 || sleepDrift > 65.0;
+            isRunningMode = smoothedPointerSpeed > 320.0 || restDrift() > 65.0;
             runMomentumHold = isRunningMode ? 0.22 : 0.0;
             switchClip(isRunningMode ? CatClip::run : CatClip::walk, 0.06);
         } else {
@@ -397,15 +400,15 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
         }
     }
 
-    // If user keeps pulling the cursor away (>32pt) DURING the lazy wake-up stretch, abort stretch immediately into chase!
-    if (oneShotIs(CatClip::wakeUp)) {
-        if (sleepDrift > 32.0) {
-            activeOneShot.reset();
-            perchState = PerchState{PerchKind::none, 0.0};
-            isRunningMode = smoothedPointerSpeed > 320.0 || sleepDrift > 68.0;
-            runMomentumHold = isRunningMode ? 0.20 : 0.0;
-            switchClip(isRunningMode ? CatClip::run : CatClip::walk, 0.07);
-        }
+    // A rub spans both sides of the pointer. A stretch breaks away much sooner.
+    const bool rubbing = oneShotIs(CatClip::purrAndTurn);
+    const bool stretching = oneShotIs(CatClip::wakeUp) || oneShotIs(CatClip::stretch);
+    if ((rubbing && restDrift() > 160.0) || (stretching && restDrift() > 32.0)) {
+        activeOneShot.reset();
+        perchState = PerchState{PerchKind::none, 0.0};
+        isRunningMode = smoothedPointerSpeed > 320.0 || restDrift() > 68.0;
+        runMomentumHold = isRunningMode ? 0.20 : 0.0;
+        switchClip(isRunningMode ? CatClip::run : CatClip::walk, 0.07);
     }
 
     // 4. Handle Sit micro-move perk-up: even a 4pt twitch springs cat onto all fours!
@@ -458,7 +461,13 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
     const bool activeClickPin = isDragging || oneShotIs(CatClip::leftPaw) || oneShotIs(CatClip::rightPaw) || oneShotIs(CatClip::bothPaws);
     bool useCriticallyDampedYaw = false;
 
-    if (pendingClick) {
+    if (oneShotIs(CatClip::spinAndFall) || oneShotIs(CatClip::purrAndTurn) ||
+        oneShotIs(CatClip::stretch) || suppressedBySitDeadzone) {
+        // Keep the desktop anchor fixed; the clip supplies its own motion.
+        targetPosition = position;
+        targetYaw = yaw;
+        currentChaseSpeed = 0;
+    } else if (pendingClick) {
         // Sprint straight toward the dot to execute the click right on top of it (`e3_farclick`)!
         const PendingClick pending = *pendingClick;
         const Point clickAnchorCenter = computeAlignedBodyCenter(pointerPosition, pending.clip, yaw, followMode, pixelsPerUnit);
@@ -516,7 +525,7 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
         currentChaseSpeed = 0;
         useCriticallyDampedYaw = true;
 
-        const double orbitAngularSpeed = 95.0 / CatRigSpec::pawReachRigUnits;
+        const double orbitAngularSpeed = 132.0 / CatRigSpec::pawReachRigUnits;
         const double rem = shortestAngleDelta(orbitDesiredYaw, canonicalRestYaw);
         const double maxStep = orbitAngularSpeed * dt;
         if (std::abs(rem) <= maxStep) {
@@ -549,8 +558,6 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
             perchState = PerchState{PerchKind::settled, 0.0};
             targetYaw = canonicalRestYaw;
             orbitDesiredYaw = canonicalRestYaw;
-            // Leave ~0.5s calm upright settling before blending smoothly into Sit
-            idleDuration = std::max(idleDuration, 0.50);
         }
     } else {
         // Decay any leftover head-track offsets smoothly back to 0
@@ -583,8 +590,8 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
             const double bodyDy = targetPosition.y - position.y;
             const double bodyDist = std::hypot(bodyDx, bodyDy);
 
-            if (activeClickPin) {
-                // Razor-tight pinning on clicks & drags so paw strikes & clutches stay dead-center on dot!
+            if (isDragging || (activeClickPin && bodyDist <= 42.0)) {
+                // Pin a nearby strike or a held object, not a cursor that left mid-swat.
                 const double alpha = 1.0 - std::exp(-42.0 * dt);
                 if (bodyDist < 0.2) {
                     position = targetPosition;
@@ -673,8 +680,9 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
     }
 
     // Motion-to-Still Perch state machine (`dwell` -> `walkingToPerch` -> `settled`)
-    // Mirrors `controller.js`: wait `faceAfter` (~0.42s), then step smoothly around to upper-right!
+    // Count quiet time during the turn too, but only sit once the paws are settled.
     if (!isChasing && !isDragging && !isRollingNow && !isFascinatedTracking && !pendingClick && !activeOneShot && !isRestingAsleep) {
+        idleDuration += dt;
         switch (perchState.kind) {
         case PerchKind::none: {
             const Point perchPos = canonicalPerchCenter(pointerPosition);
@@ -692,7 +700,7 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
         }
         case PerchKind::dwell: {
             const double next = perchState.elapsed + dt;
-            if (next >= 0.42) {
+            if (next >= 0.22) {
                 perchState = PerchState{PerchKind::walkingToPerch, 0.0};
                 orbitDesiredYaw = yaw;
                 yawVelocity = 0;
@@ -702,9 +710,7 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
             break;
         }
         case PerchKind::walkingToPerch:
-            break;
         case PerchKind::settled:
-            idleDuration += dt;
             break;
         }
     } else if (isRestingAsleep && perchIs(PerchKind::settled)) {
@@ -744,7 +750,7 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
         if (clipTime >= duration(oneShot)) {
             activeOneShot.reset();
             if (oneShot == CatClip::lieDown) {
-                sleepAnchorPointer = pointerPosition;
+                restAnchorPointer = pointerPosition;
                 switchClip(CatClip::sleep);
             } else if (oneShot == CatClip::wakeUp) {
                 perchState = PerchState{PerchKind::none, 0.0};
@@ -873,6 +879,7 @@ Point CatStateMachine::effectiveOrbitCenter(Point pointer) const {
 }
 
 void CatStateMachine::triggerClickAction(CatClip clip, float intensity) {
+    if (oneShotIs(CatClip::spinAndFall)) return;
     idleDuration = 0;
     isDrowsySitting = false;
     isFascinatedTracking = false;
@@ -967,18 +974,17 @@ void CatStateMachine::selectLocomotionOrIdleClip(bool isMoving) {
             drowsySitFactor = 0.0;
             return;
         }
-        if (idleDuration >= 3.6) {
+        if (idleDuration >= 2.15) {
             const bool wasSitting = (currentClip == CatClip::sit);
             const double priorDrowsyFactor = wasSitting ? drowsySitFactor : 0.0;
             isDrowsySitting = false;
             drowsySitFactor = 0.0;
-            sleepAnchorPointer = pointerPosition;
             enterLieDown(wasSitting, priorDrowsyFactor);
             return;
         }
-        if (idleDuration >= 1.0) {
-            isDrowsySitting = idleDuration >= 2.5;
-            drowsySitFactor = smoothstep(2.35, 2.75, idleDuration);
+        if (idleDuration >= 1.20) {
+            isDrowsySitting = idleDuration >= 1.80;
+            drowsySitFactor = smoothstep(1.70, 2.05, idleDuration);
             if (currentClip != CatClip::sit) {
                 sitAnchorPointer = pointerPosition;
                 switchClip(CatClip::sit, 0.34);
@@ -995,6 +1001,7 @@ void CatStateMachine::selectLocomotionOrIdleClip(bool isMoving) {
 }
 
 void CatStateMachine::enterLieDown(bool fromSitting, double drowsyFactor) {
+    restAnchorPointer = pointerPosition;
     const double startProgress = fromSitting ? CatAnimations::lieDownSeatedProgress : 0.0;
     const std::optional<double> eyeCap = (fromSitting && drowsyFactor > 0.01)
         ? std::optional<double>(1.0 - 0.58 * drowsyFactor)
@@ -1014,6 +1021,12 @@ void CatStateMachine::stopRollImmediately() {
 
 void CatStateMachine::triggerOneShot(CatClip clip, bool interruptible, double blendDuration, double initialClipTime) {
     if (!interruptible && activeOneShot) return;
+    if (clip == CatClip::purrAndTurn || clip == CatClip::stretch) restAnchorPointer = pointerPosition;
+    if (clip == CatClip::spinAndFall || clip == CatClip::purrAndTurn || clip == CatClip::stretch) {
+        isPouncing = false;
+        motionSamples.clear();
+        perchState = PerchState{PerchKind::none, 0.0};
+    }
     activeOneShot = clip;
     switchClip(clip, blendDuration, initialClipTime);
 }
@@ -1072,7 +1085,6 @@ void CatStateMachine::analyzeOscillationAndShake(double dt, double rawPointerSpe
         }
     }
 
-    if (oneShotIs(CatClip::spinAndFall) || oneShotIs(CatClip::purrAndTurn)) return;
     if (motionSamples.size() < 6) return;
 
     int reversals = 0;
@@ -1136,26 +1148,25 @@ void CatStateMachine::analyzeOscillationAndShake(double dt, double rawPointerSpe
         isFascinatedTracking = false;
         isPouncing = false;
         stopRollImmediately();
-        motionSamples.clear();
         triggerOneShot(CatClip::spinAndFall, true);
         pendingCues.push_back(cue(CatSoundCue::spinDizzy));
         return;
     }
 
-    // Tier 1: Tight small rub over the cat -> Purr and turn
+    // Reserve the full rub range until a third reversal, before teasing can claim it.
+    constexpr double rubSpan = 140.0;
     if (config.reactToShake && shakeCooldown <= 0 && !isFascinatedTracking &&
-        reversals >= 3 && oscSpan <= 80.0 && totalPath >= 120.0 && totalPath < 520.0 && avgSpeed >= 220.0) {
+        reversals >= 3 && oscSpan <= rubSpan && totalPath >= 120.0 && totalPath < 520.0 && avgSpeed >= 220.0) {
         shakeCooldown = 2.0;
         stopRollImmediately();
-        motionSamples.clear();
         triggerOneShot(CatClip::purrAndTurn, true);
         pendingCues.push_back(cue(CatSoundCue::purr));
         return;
     }
 
     // Tier 2: Wider medium-fast left-right teasing -> Planted Fascinated Head-Tracking (`sheet_G` row 1!)
-    if (!isFascinatedTracking && shakeCooldown <= 0 && !activeOneShot &&
-        reversals >= 2 && oscSpan >= 85.0 && avgSpeed >= 360.0 && avgSpeed < 1450.0) {
+    if (config.reactToShake && !isFascinatedTracking && shakeCooldown <= 0 && !activeOneShot &&
+        reversals >= 2 && oscSpan > rubSpan && avgSpeed >= 360.0 && avgSpeed < 1450.0) {
         isFascinatedTracking = true;
         isPouncing = false;
         isRunningMode = false;

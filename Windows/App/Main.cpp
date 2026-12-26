@@ -37,7 +37,8 @@ class Desktop {
     HWND host=nullptr,overlay=nullptr,dot=nullptr;
     NOTIFYICONDATAW tray{};
     UINT taskbar=RegisterWindowMessageW(L"TaskbarCreated");
-    bool paused=false,menuOpen=false,left=false,hotkey=false;
+    bool paused=false,menuOpen=false,hotkey=false;
+    LeftButtonInput left;
     Settings settings=Settings::load();
     Screen screen;
     CatStateMachine brain{screen.pointer(),config(),mode(),ppu()};
@@ -63,7 +64,7 @@ class Desktop {
         lstrcpynW(tray.szTip,paused?L"Cat Cursor · 已暂停":L"Cat Cursor · 单击设置，右键菜单",ARRAYSIZE(tray.szTip));
         Shell_NotifyIconW(op,&tray);
     }
-    void release(){if(left||brain.isDragging)brain.handleLeftUp();left=false;}
+    void release(){left.release(brain);}
     void toggle(){
         paused=!paused;release();notify(NIM_MODIFY);
         if(paused){KillTimer(host,1);ShowWindow(overlay,SW_HIDE);ShowWindow(dot,SW_HIDE);audio.stop();}
@@ -106,13 +107,13 @@ class Desktop {
         if(GetRawInputData(handle,RID_INPUT,&raw,&size,sizeof(RAWINPUTHEADER))==UINT(-1)||raw.header.dwType!=RIM_TYPEMOUSE)return;
         auto& m=raw.data.mouse;auto flags=m.usButtonFlags;
         if(flags&RI_MOUSE_LEFT_BUTTON_UP)release();
-        if(!flags&&!left)return;
+        if(!flags&&!left.down)return;
         auto p=pointer();
         if(flags&(RI_MOUSE_LEFT_BUTTON_DOWN|RI_MOUSE_RIGHT_BUTTON_DOWN|RI_MOUSE_MIDDLE_BUTTON_DOWN|RI_MOUSE_WHEEL|RI_MOUSE_HWHEEL))demo.cancel();
         // Like the Swift local + global monitors, process panel input here exactly once.
         brain.updatePointer(p,mode(),ppu());
-        if(flags&RI_MOUSE_LEFT_BUTTON_DOWN){left=true;brain.handleLeftClick(p);}
-        else if(left&&(m.lLastX||m.lLastY))brain.handleLeftDrag(p);
+        if(flags&RI_MOUSE_LEFT_BUTTON_DOWN)left.press(brain,p,!panel||panel->allowsDragAtCursor());
+        else if(left.down&&(m.lLastX||m.lLastY))left.move(brain,p);
         if(flags&RI_MOUSE_RIGHT_BUTTON_DOWN)brain.handleRightClick();
         if(flags&RI_MOUSE_MIDDLE_BUTTON_DOWN)brain.handleMiddleClick();
         if(flags&RI_MOUSE_WHEEL)wheel.apply(brain,short(m.usButtonData),false);
@@ -141,7 +142,7 @@ class Desktop {
         if(paused)return;
         auto now=Clock::now();double dt=std::chrono::duration<double>(now-last).count();last=now;
         auto p=pointer();
-        if((left||brain.isDragging)&&!(GetAsyncKeyState(VK_LBUTTON)&0x8000))release();
+        if((left.down||brain.isDragging)&&!(GetAsyncKeyState(VK_LBUTTON)&0x8000))release();
         brain.updatePointer(p,mode(),ppu());
         if(now-lastVolume>=std::chrono::milliseconds(100)){
             lastVolume=now;float v=0;bool mute=false;

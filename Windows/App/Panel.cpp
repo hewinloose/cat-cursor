@@ -1920,4 +1920,13 @@ HWND Panel::hwnd() const {
     return impl ? impl->hwnd_ : nullptr;
 }
 
+bool Panel::allowsDragAtCursor() const {
+    if (!impl || impl->mode_ != 2 || !IsWindowVisible(impl->stage_)) return true;
+    POINT p{};
+    if (!GetCursorPos(&p) || WindowFromPoint(p) != impl->stage_) return true;
+    ScreenToClient(impl->stage_, &p);
+    const int hit = impl->hitTest(p.x / impl->scale_, p.y / impl->scale_);
+    return hit != HitPlaygroundArea && hit != HitVolumeBar;
+}
+
 } // namespace cat

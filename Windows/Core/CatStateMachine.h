@@ -208,7 +208,7 @@ private:
     double gazeEyeX = 0.0;
     double gazeEyeY = 0.0;
     double gazeWeight = 1.0;
-    Point sleepAnchorPointer;
+    Point restAnchorPointer; // Pointer at the start of an interruptible in-place action.
     Point sitAnchorPointer;
     double standUpAnticTimer = 0.0;
     double drowsySitFactor = 0.0;

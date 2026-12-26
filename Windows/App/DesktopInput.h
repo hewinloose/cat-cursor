@@ -2,13 +2,35 @@
 #include "../Core/CatStateMachine.h"
 
 namespace cat {
+// Decide what was grabbed at mouse-down, not when crossing another target later.
+struct LeftButtonInput {
+    bool down = false;
+    bool canDrag = false;
+    void press(CatStateMachine& brain, Point p, bool allowDrag) {
+        down = brain.currentClip != CatClip::spinAndFall;
+        canDrag = down && allowDrag;
+        brain.handleLeftClick(p);
+    }
+    void move(CatStateMachine& brain, Point p) {
+        if (canDrag) brain.handleLeftDrag(p);
+        else brain.updatePointerTarget(p);
+    }
+    void release(CatStateMachine& brain) {
+        if (down || brain.isDragging) brain.handleLeftUp();
+        down = canDrag = false;
+    }
+};
+
 // Raw Input has no momentum flag. Keep detents discrete, but convert fractional
 // detents into continuous logical travel and retain sub-threshold remainders.
 struct WheelInput {
     double remainder[2]{};
     void apply(CatStateMachine& brain, int delta, bool horizontal) {
         double& pending = remainder[horizontal];
-        if (!brain.config.reactToScroll || brain.isDragging) { pending = 0; return; }
+        if (!brain.config.reactToScroll || brain.isDragging || brain.currentClip == CatClip::spinAndFall) {
+            pending = 0;
+            return;
+        }
         constexpr int detent = 120;
         const bool precise = delta % detent != 0;
         const double distance = precise ? pending + delta * (40.0 / detent) : double(delta) / detent;
