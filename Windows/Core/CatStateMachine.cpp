@@ -886,12 +886,13 @@ void CatStateMachine::triggerClickAction(CatClip clip, float intensity) {
 
 void CatStateMachine::startRoll(double direction) {
     constexpr double turn = 2.0 * pi;
-    // Coalesce wheel packets, not turns: extend only as we approach the landing.
+    // At 24 rad/s, allow a 200 ms gap between packets. A window shorter
+    // than one turn prevents a burst from queuing multiple future turns.
     // A reversal aims for the upright position in the new direction.
     const double remaining = direction * (rollTarget - rollAngle);
     if (rollStage != RollStage::rolling || remaining <= 0) {
         rollTarget = direction * turn * (std::floor(direction * rollAngle / turn) + 1.0);
-    } else if (remaining < 1.6) {
+    } else if (remaining < 5.0) {
         rollTarget += direction * turn;
     }
     if (rollStage != RollStage::rolling) rollAngularVelocity = direction * 6.8;
@@ -1096,7 +1097,16 @@ void CatStateMachine::analyzeOscillationAndShake(double dt, double rawPointerSpe
                 const double dot = lastDirX * dirX + lastDirY * dirY;
                 if (dot < -0.45) {
                     reversals += 1;
-                    if (reversals == 1) firstReversal = curr.time;
+                    if (reversals == 1) {
+                        firstReversal = curr.time;
+                        // Measure the back-and-forth strokes, not the one-way
+                        // approach to the spot where the user started rubbing.
+                        minX = std::min(lastStrokeStart.x, cx);
+                        maxX = std::max(lastStrokeStart.x, cx);
+                        minY = std::min(lastStrokeStart.y, cy);
+                        maxY = std::max(lastStrokeStart.y, cy);
+                        totalPath = strokeLen;
+                    }
                     lastReversal = curr.time;
                 }
             }

@@ -56,6 +56,8 @@ static void checkDesktopInput(){
     }
     assert(notifications>=4&&notifications<=6&&volume.currentClip==C::meow);
     assert(!slider.update(.93f)&&slider.update(.15f));
+    assert(slider.update(1.f));
+    assert(!slider.update(.95f)&&slider.update(.949f));
     CatStateMachine shake({320,350});DesktopDemo preview;preview.start(shake,C::idle);
     CatFrameSnapshot visible;
     for(int i=0;i<6;i++){
@@ -103,6 +105,17 @@ static void checkWheelTurns(){
         pitch=f.pose.root.pitch;
     }
     assert(turns>3*2*pi&&continuous.currentClip!=C::roll);
+    // A detent every 200 ms should keep turning, not uncurl on alternate inputs.
+    for(int hz:{30,60,120}){
+        CatStateMachine paced;
+        for(int i=0;i<2*hz;i++){
+            if(i%(hz/5)==0)paced.handleScroll(0,1);
+            auto f=paced.tick(1./hz);
+            assert(f.clip==C::roll&&paced.rollAngularVelocity>0);
+        }
+        for(int i=0;i<hz;i++)paced.tick(1./hz);
+        assert(paced.currentClip!=C::roll&&near(paced.rollCurl,0));
+    }
 }
 static void checkPawPriority(){
     for(C clip:{C::leftPaw,C::rightPaw,C::bothPaws})for(bool late:{false,true}){
@@ -141,6 +154,15 @@ static void checkShakeThresholds(){
         }
         if(cat.currentClip!=trace.expected)std::fprintf(stderr,"Shake: %g px / %g s, %d Hz, clip %d\n",trace.width,trace.period,hz,int(cat.currentClip));
         assert(cat.currentClip==trace.expected);
+    }
+    // A long approach must not turn two narrow sweeps into a hard shake.
+    CatStateMachine approach({100,300});
+    for(int i=0;i<60;i++)approach.tick(dt);
+    for(int i=1;i<=12;i++){
+        approach.updatePointerTarget({100.+25*i,300});approach.tick(dt);
+    }
+    for(int i=0;i<2;i++)for(double x:{390,380,370,360,370,380,390,400}){
+        approach.updatePointerTarget({x,300});assert(approach.tick(dt).clip!=C::spinAndFall);
     }
 }
 // Match the input traces and tolerances in CatCursorCoreTests.swift.

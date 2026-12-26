@@ -26,7 +26,8 @@ struct SandboxVolumeInput {
     float lastNotified = level;
     bool update(float next) {
         level = next;
-        if (std::abs(level - lastNotified) <= 0.05f) return false;
+        // A nominal 100% -> 95% move can round slightly above five points.
+        if (std::abs(level - lastNotified) <= 0.05f + 1e-6f) return false;
         lastNotified = level;
         return true;
     }
