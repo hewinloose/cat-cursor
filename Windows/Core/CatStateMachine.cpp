@@ -12,6 +12,11 @@ inline double clampRange(double v, double lo, double hi) {
     return std::min(hi, std::max(lo, v));
 }
 
+// Desktop strikes finish sooner than the inspector's full sprite timeline.
+inline double strikeDuration(CatClip clip) {
+    return clip == CatClip::bothPaws ? 0.45 : 0.36;
+}
+
 /// Swift `CursorFollowMode.offsetPoints`: screen-space extra offset applied on top of paw alignment.
 inline Point followModeOffset(CursorFollowMode mode) {
     if (mode == CursorFollowMode::companion) return Point{28.0, -22.0};
@@ -175,19 +180,24 @@ void CatStateMachine::handleMiddleClick() {
 
 void CatStateMachine::handleScroll(double deltaX, double deltaY, bool isPrecise, bool isMomentum) {
     if (!config.reactToScroll || oneShotIs(CatClip::spinAndFall)) return;
-    if (isDragging) return;
+    if (isDragging || oneShotIs(CatClip::meow)) return;
     const double primary = std::abs(deltaY) >= std::abs(deltaX) ? deltaY : deltaX;
     const double mag = std::abs(primary);
     if (!(mag > (isPrecise ? 0.45 : 0.08))) return;
+    if (pendingClick) return;
+    if (oneShotIs(CatClip::leftPaw) || oneShotIs(CatClip::rightPaw) || oneShotIs(CatClip::bothPaws)) {
+        // Ignore accidental early wheel taps; accept only the last input near release.
+        if (!isMomentum && clipTime >= duration(currentClip) * 0.58) {
+            afterStrikeScroll = primary > 0 ? 1 : -1;
+        }
+        return;
+    }
 
     idleDuration = 0;
     isDrowsySitting = false;
     isFascinatedTracking = false;
     isPouncing = false;
-    pendingClick.reset();
     perchState = PerchState{PerchKind::none, 0.0};
-    scrollIdleTimer = 0.0;
-    lastScrollWasPrecise = isPrecise;
 
     if (!isMomentum) {
         if (primary > 0) {
@@ -197,35 +207,7 @@ void CatStateMachine::handleScroll(double deltaX, double deltaY, bool isPrecise,
         }
     }
 
-    if (isPrecise) {
-        const double deltaRad = primary * 0.054;
-        rollAngle += deltaRad;
-        const double instVel = clampRange(deltaRad * 60.0, -15.0, 15.0);
-        rollAngularVelocity = rollAngularVelocity * 0.45 + instVel * 0.55;
-    } else {
-        const double sign = primary >= 0 ? 1.0 : -1.0;
-        const double stepImpulse = sign * clampRange(mag * 3.4, 6.8, 12.5);
-        rollAngularVelocity = clampRange(rollAngularVelocity * 0.45 + stepImpulse, -15.5, 15.5);
-    }
-
-    if (!oneShotIs(CatClip::meow)) {
-        activeOneShot.reset();
-        if (rollStage == RollStage::inactive) {
-            rollStage = RollStage::rolling;
-            rollCurl = 0.0;
-            rollLandingBounce = 0.0;
-            if (!isPrecise) {
-                rollAngle = 0.0;
-            }
-            switchClip(CatClip::roll);
-        } else {
-            rollStage = RollStage::rolling;
-            rollLandingBounce = 0.0;
-            if (currentClip != CatClip::roll) {
-                switchClip(CatClip::roll);
-            }
-        }
-    }
+    startRoll(primary > 0 ? 1.0 : -1.0);
 
     if (scrollSoundCooldown <= 0 && !isMomentum) {
         pendingCues.push_back(cue(CatSoundCue::rollWhoosh));
@@ -298,15 +280,7 @@ void CatStateMachine::triggerManualClip(CatClip clip) {
         pendingCues.push_back(cue(CatSoundCue::wakeStretch));
         break;
     case CatClip::roll:
-        rollStage = RollStage::rolling;
-        rollCurl = 0.0;
-        rollLandingBounce = 0.0;
-        scrollIdleTimer = 0;
-        lastScrollWasPrecise = false;
-        rollAngle = 0;
-        rollAngularVelocity = 10.5;
-        activeOneShot.reset();
-        switchClip(CatClip::roll);
+        startRoll(1.0);
         pendingCues.push_back(cue(CatSoundCue::rollWhoosh));
         break;
     case CatClip::lieDown:
@@ -429,7 +403,7 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
         }
     }
 
-    // 5. Advance 3-stage 3D Scroll Roll
+    // 5. Advance the scroll roll and landing.
     const bool isRollActive = (rollStage != RollStage::inactive);
     if (isRollActive) {
         advanceScrollRoll(dt);
@@ -730,6 +704,11 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
     case CatClip::run:
         playbackRate = clampRange(std::max(smoothedPointerSpeed, currentChaseSpeed) / 520.0, 1.10, 2.15);
         break;
+    case CatClip::leftPaw:
+    case CatClip::rightPaw:
+    case CatClip::bothPaws:
+        playbackRate = duration(currentClip) / strikeDuration(currentClip);
+        break;
     case CatClip::drag:
         playbackRate = rawStepDist > 0.35 ? clampRange(dragSpeed / 260.0, 0.75, 2.0) : 0.18;
         break;
@@ -749,7 +728,9 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
         const CatClip oneShot = *activeOneShot;
         if (clipTime >= duration(oneShot)) {
             activeOneShot.reset();
-            if (oneShot == CatClip::lieDown) {
+            if (afterStrikeScroll && config.reactToScroll) {
+                handleScroll(0, afterStrikeScroll);
+            } else if (oneShot == CatClip::lieDown) {
                 restAnchorPointer = pointerPosition;
                 switchClip(CatClip::sleep);
             } else if (oneShot == CatClip::wakeUp) {
@@ -774,7 +755,7 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
     // 9. Evaluate 3D pose & layer expressive micro-behaviors
     double progress;
     CatPose rawPose;
-    if (currentClip == CatClip::roll && isRollingNow) {
+    if (currentClip == CatClip::roll && rollStage != RollStage::inactive) {
         const double tauVal = pi * 2.0;
         const double norm = std::fmod(rollAngle / tauVal, 1.0);
         progress = norm < 0 ? norm + 1.0 : norm;
@@ -903,58 +884,50 @@ void CatStateMachine::triggerClickAction(CatClip clip, float intensity) {
     }
 }
 
-void CatStateMachine::advanceScrollRoll(double dt) {
-    scrollIdleTimer += dt;
-    switch (rollStage) {
-    case RollStage::rolling:
-        rollCurl = std::min(1.0, rollCurl + dt / 0.11);
-        if (!lastScrollWasPrecise) {
-            rollAngle += rollAngularVelocity * dt;
-            const double damping = scrollIdleTimer > 0.06 ? 5.2 : 2.2;
-            rollAngularVelocity *= std::exp(-damping * dt);
-        } else {
-            if (scrollIdleTimer > 0.025) {
-                rollAngle += rollAngularVelocity * dt * 0.45;
-                rollAngularVelocity *= std::exp(-9.5 * dt);
-            }
-        }
-        {
-            const double idleCutoff = lastScrollWasPrecise ? 0.12 : 0.14;
-            if (scrollIdleTimer > idleCutoff && std::abs(rollAngularVelocity) < 2.2) {
-                rollStage = RollStage::settling;
-            }
-        }
-        break;
+void CatStateMachine::startRoll(double direction) {
+    constexpr double turn = 2.0 * pi;
+    // Coalesce wheel packets, not turns: extend only as we approach the landing.
+    // A reversal aims for the upright position in the new direction.
+    const double remaining = direction * (rollTarget - rollAngle);
+    if (rollStage != RollStage::rolling || remaining <= 0) {
+        rollTarget = direction * turn * (std::floor(direction * rollAngle / turn) + 1.0);
+    } else if (remaining < 1.6) {
+        rollTarget += direction * turn;
+    }
+    if (rollStage != RollStage::rolling) rollAngularVelocity = direction * 6.8;
+    rollStage = RollStage::rolling;
+    rollLandingBounce = 0.0;
+    activeOneShot.reset();
+    if (currentClip != CatClip::roll) switchClip(CatClip::roll, 0.08);
+}
 
-    case RollStage::settling: {
-        rollCurl = std::min(1.0, rollCurl + dt / 0.11);
-        const double tauVal = pi * 2.0;
-        const double nearestUpright = std::round(rollAngle / tauVal) * tauVal;
-        const double err = nearestUpright - rollAngle;
-        rollAngle += err * (1.0 - std::exp(-15.0 * dt));
-        rollAngularVelocity *= std::exp(-12.0 * dt);
-        if (std::abs(err) < 0.10) {
-            rollAngle = nearestUpright;
-            rollAngularVelocity = 0;
-            rollStage = RollStage::uncurling;
-            rollLandingBounce = 0.0;
-        }
-        break;
+void CatStateMachine::advanceScrollRoll(double dt) {
+    if (rollStage == RollStage::uncurling) {
+        rollCurl = std::max(0.0, rollCurl - dt / 0.12);
+        rollLandingBounce = 1.0 - rollCurl;
+        if (rollCurl <= 0.001) stopRollImmediately();
+        return;
     }
 
-    case RollStage::uncurling:
-        rollCurl = std::max(0.0, rollCurl - dt / 0.17);
-        rollLandingBounce = std::min(1.0, rollLandingBounce + dt / 0.17);
-        if (rollCurl <= 0.001) {
-            rollStage = RollStage::inactive;
-            rollAngle = 0;
+    rollCurl = std::min(1.0, rollCurl + dt / 0.10);
+    // Limit speed by the remaining braking distance. Integrate in small steps so
+    // a low frame rate or a direction change cannot overshoot the landing.
+    constexpr double acceleration = 260.0, maxSpeed = 24.0;
+    while (dt > 0.0) {
+        const double step = std::min(dt, 1.0 / 240.0);
+        dt -= step;
+        const double remaining = rollTarget - rollAngle;
+        const double speed = std::min(maxSpeed, std::sqrt(2 * acceleration * std::abs(remaining)));
+        const double change = std::copysign(speed, remaining) - rollAngularVelocity;
+        rollAngularVelocity += clampRange(change, -acceleration * step, acceleration * step);
+        const double rotation = rollAngularVelocity * step;
+        if (std::abs(remaining) < 1e-6 || (remaining * rotation > 0 && std::abs(rotation) >= std::abs(remaining))) {
+            rollAngle = rollTarget;
             rollAngularVelocity = 0;
-            rollLandingBounce = 0;
+            rollStage = RollStage::uncurling;
+            break;
         }
-        break;
-
-    case RollStage::inactive:
-        break;
+        rollAngle += rotation;
     }
 }
 
@@ -1016,7 +989,7 @@ void CatStateMachine::stopRollImmediately() {
     rollAngle = 0;
     rollAngularVelocity = 0;
     rollLandingBounce = 0;
-    scrollIdleTimer = 0;
+    rollTarget = 0;
 }
 
 void CatStateMachine::triggerOneShot(CatClip clip, bool interruptible, double blendDuration, double initialClipTime) {
@@ -1032,6 +1005,7 @@ void CatStateMachine::triggerOneShot(CatClip clip, bool interruptible, double bl
 }
 
 void CatStateMachine::switchClip(CatClip newClip, double blendDuration, double initialClipTime) {
+    afterStrikeScroll = 0;
     previousPose = lastEvaluatedPose;
     blendProgress = 0.0;
     activeBlendDuration = blendDuration;
@@ -1088,6 +1062,7 @@ void CatStateMachine::analyzeOscillationAndShake(double dt, double rawPointerSpe
     if (motionSamples.size() < 6) return;
 
     int reversals = 0;
+    double firstReversal = 0.0, lastReversal = 0.0;
     bool hasLastDir = false;
     double lastDirX = 0.0, lastDirY = 0.0;
     double totalPath = 0.0;
@@ -1121,6 +1096,8 @@ void CatStateMachine::analyzeOscillationAndShake(double dt, double rawPointerSpe
                 const double dot = lastDirX * dirX + lastDirY * dirY;
                 if (dot < -0.45) {
                     reversals += 1;
+                    if (reversals == 1) firstReversal = curr.time;
+                    lastReversal = curr.time;
                 }
             }
             hasLastDir = true;
@@ -1142,8 +1119,14 @@ void CatStateMachine::analyzeOscillationAndShake(double dt, double rawPointerSpe
     const double avgSpeed = totalPath / span;
     const double oscSpan = std::hypot(maxX - minX, maxY - minY);
 
-    // Tier 3: Vigorous frantic shake -> Spin and fall (can upgrade even out of fascinated watch!)
-    if (config.reactToShake && shakeCooldown <= 0 && reversals >= 4 && totalPath >= 520.0 && avgSpeed >= 1350.0) {
+    // Measure the pace between turns, excluding the quiet lead-in. A short,
+    // fast shake must get a chance to become dizzy before a rub claims it.
+    const double halfPeriod = reversals > 1 ? (lastReversal - firstReversal) / (reversals - 1) : span;
+    constexpr double rubSpan = 163.0;
+    const bool fastShake = oscSpan >= 95.0 && halfPeriod <= 0.115;
+    const bool wideShake = oscSpan > rubSpan && halfPeriod <= 0.18;
+    if (config.reactToShake && shakeCooldown <= 0 && reversals >= 4 && totalPath >= 320.0 &&
+        (fastShake || wideShake)) {
         shakeCooldown = 2.2;
         isFascinatedTracking = false;
         isPouncing = false;
@@ -1153,10 +1136,10 @@ void CatStateMachine::analyzeOscillationAndShake(double dt, double rawPointerSpe
         return;
     }
 
-    // Reserve the full rub range until a third reversal, before teasing can claim it.
-    constexpr double rubSpan = 140.0;
+    // Slower rubs may have only three reversals in the 620 ms history.
+    const bool rubbed = reversals >= 4 || (reversals == 3 && halfPeriod > 0.17);
     if (config.reactToShake && shakeCooldown <= 0 && !isFascinatedTracking &&
-        reversals >= 3 && oscSpan <= rubSpan && totalPath >= 120.0 && totalPath < 520.0 && avgSpeed >= 220.0) {
+        rubbed && oscSpan <= rubSpan && totalPath >= 120.0 && avgSpeed >= 190.0) {
         shakeCooldown = 2.0;
         stopRollImmediately();
         triggerOneShot(CatClip::purrAndTurn, true);

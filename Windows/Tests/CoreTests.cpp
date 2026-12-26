@@ -21,15 +21,20 @@ static void checkDesktopInput(){
     assert(near(crossing.position.x,0)&&near(crossing.position.y,140));
     crossing.tick(dt);assert(near(crossing.smoothedPointerSpeed,0));
     WheelInput wheel;CatStateMachine fine,normal;
-    wheel.apply(fine,5,false);assert(fine.currentClip==C::roll&&near(fine.rollAngle,.09));
-    wheel.apply(fine,-1,true);wheel.apply(fine,-1,true);assert(near(fine.rollAngle,.054));
+    wheel.apply(fine,5,false);assert(fine.tick(dt).clip==C::roll&&fine.rollAngle>0);
+    wheel.apply(fine,-1,true);wheel.apply(fine,-1,true);
+    for(int i=0;i<6;i++)fine.tick(dt);
+    assert(fine.rollAngularVelocity<0||near(fine.rollAngle,0));
     wheel.apply(normal,-120,false);assert(near(normal.rollAngularVelocity,-6.8));
     CatStateMachine tap({200,200});tap.handleLeftClick();tap.handleLeftUp();
     auto strike=tap.tick(dt);tap.updatePointerTarget({800,200});auto after=tap.tick(dt);
     assert(after.clip==C::leftPaw&&after.position.x-strike.position.x<30);
     CatStateMachine dizzy;dizzy.triggerManualClip(C::spinAndFall);
-    wheel.apply(dizzy,1,false);dizzy.triggerManualClip(C::idle);wheel.apply(dizzy,1,false);
-    assert(dizzy.currentClip==C::idle);
+    wheel.apply(dizzy,1,false);
+    assert(dizzy.tick(dt).clip==C::spinAndFall);
+    dizzy.triggerManualClip(C::idle);
+    assert(dizzy.tick(dt).clip==C::idle);
+    wheel.apply(dizzy,0,false);assert(dizzy.currentClip==C::idle);
     for(bool allowDrag:{false,true}){
         CatStateMachine cat({200,200});LeftButtonInput left;
         left.press(cat,{200,200},allowDrag);
@@ -38,6 +43,19 @@ static void checkDesktopInput(){
         assert(cat.tick(dt).clip==(allowDrag?C::drag:C::leftPaw));
         left.release(cat);assert(!cat.isDragging);
     }
+    SandboxVolumeInput slider;
+    CatStateMachine volume;
+    int notifications=0;
+    for(int i=0;i<=52;i++){
+        const float level=.65f+i/184.f;
+        if(slider.update(level)){
+            notifications++;
+            volume.handleVolumeChange(level,false);
+        }
+        volume.tick(.01);
+    }
+    assert(notifications>=4&&notifications<=6&&volume.currentClip==C::meow);
+    assert(!slider.update(.93f)&&slider.update(.15f));
     CatStateMachine shake({320,350});DesktopDemo preview;preview.start(shake,C::idle);
     CatFrameSnapshot visible;
     for(int i=0;i<6;i++){
@@ -54,6 +72,75 @@ static void checkDesktopInput(){
         }
         assert(!demo.active()&&demo.elapsed>=duration(clip)&&demo.elapsed<duration(clip)+dt+1e-8);
         assert(brain.tick(dt).clip==C::idle);
+    }
+}
+static void checkWheelTurns(){
+    for(int hz:{30,60,120})for(int delta:{120,-120,1,-1,2,-5,60,-119}){
+        WheelInput wheel;CatStateMachine cat;
+        wheel.apply(cat,delta,delta==60);
+        double angle=0,travel=0,pitch=0,visible=0;int frames=0;
+        for(int i=0;i<hz;i++){
+            auto f=cat.tick(1./hz);
+            if(f.clip!=C::roll)break;
+            double step=CatStateMachine::shortestAngleDelta(angle,f.progress*2*pi)*(delta>0?1:-1);
+            assert(step>=-1e-6&&step<=32./hz);
+            const double rotation=CatStateMachine::shortestAngleDelta(pitch,f.pose.root.pitch)*(delta>0?1:-1);
+            assert(rotation>=-1e-6&&rotation<40./hz);
+            visible+=rotation;pitch=f.pose.root.pitch;
+            angle=f.progress*2*pi;travel+=step;frames++;
+        }
+        assert(near(travel,2*pi)&&near(visible,2*pi)&&near(cat.rollCurl,0));
+        assert(frames>=.38*hz&&frames<=.55*hz);
+    }
+    CatStateMachine continuous;
+    double pitch=0,turns=0;
+    for(int i=0;i<120;i++){
+        if(i<60)continuous.handleScroll(0,1,true);
+        auto f=continuous.tick(dt);
+        if(i<60)assert(f.clip==C::roll);
+        double step=CatStateMachine::shortestAngleDelta(pitch,f.pose.root.pitch);
+        if(f.clip==C::roll){assert(step>=-1e-6&&step<.7);turns+=step;}
+        pitch=f.pose.root.pitch;
+    }
+    assert(turns>3*2*pi&&continuous.currentClip!=C::roll);
+}
+static void checkPawPriority(){
+    for(C clip:{C::leftPaw,C::rightPaw,C::bothPaws})for(bool late:{false,true}){
+        CatStateMachine cat;WheelInput wheel;
+        if(clip==C::leftPaw){cat.handleLeftClick();cat.handleLeftUp();}
+        else if(clip==C::rightPaw)cat.handleRightClick();
+        else cat.handleMiddleClick();
+        const int end=clip==C::bothPaws?27:22;
+        for(int i=0;i<end-1;i++){
+            if(i==(late?end-6:6))wheel.apply(cat,-120,false);
+            auto f=cat.tick(dt);assert(f.clip==clip&&!has(f,CatSoundCue::rollWhoosh));
+        }
+        bool rolled=false;
+        for(int i=0;i<44;i++){
+            auto f=cat.tick(dt);rolled|=f.clip==C::roll;
+            if(i>=2)assert(f.clip!=clip);
+        }
+        assert(rolled==late&&cat.currentClip!=C::roll);
+    }
+}
+static void checkShakeThresholds(){
+    struct Trace { double width,period; C expected; };
+    constexpr Trace traces[]={
+        {35,.28,C::purrAndTurn},{70,.39,C::purrAndTurn},{70,.19,C::purrAndTurn},
+        {120,.30,C::purrAndTurn},{150,.30,C::purrAndTurn},{160,.30,C::purrAndTurn},
+        {110,.19,C::spinAndFall},{170,.30,C::spinAndFall},{180,.30,C::spinAndFall},
+        {210,.30,C::spinAndFall},{320,.23,C::spinAndFall}
+    };
+    for(int hz:{30,60,120})for(auto trace:traces){
+        CatStateMachine cat({400,300});
+        for(int i=0;i<hz;i++)cat.tick(1./hz);
+        for(int i=0;i<.82*hz;i++){
+            double x=std::round(trace.width*.5*std::sin(i*2*pi/(hz*trace.period)));
+            cat.updatePointerTarget({400+x,300});cat.tick(1./hz);
+            if(cat.currentClip==C::spinAndFall||cat.currentClip==C::purrAndTurn)break;
+        }
+        if(cat.currentClip!=trace.expected)std::fprintf(stderr,"Shake: %g px / %g s, %d Hz, clip %d\n",trace.width,trace.period,hz,int(cat.currentClip));
+        assert(cat.currentClip==trace.expected);
     }
 }
 // Match the input traces and tolerances in CatCursorCoreTests.swift.
@@ -233,7 +320,9 @@ int main(){
     assert(up.clip==C::roll&&scroll.rollAngularVelocity>0&&has(up,CatSoundCue::rollWhoosh));
     for(int i=0;i<180;i++)scroll.tick(dt);
     assert(scroll.currentClip!=C::roll);
-    CatStateMachine pad;pad.handleScroll(0,20,true);assert(pad.rollAngle>.8);pad.handleScroll(0,-40,true);assert(pad.rollAngle<0);
+    CatStateMachine pad;pad.handleScroll(0,20,true);pad.tick(dt);assert(pad.rollAngle>0);
+    pad.handleScroll(0,-40,true);for(int i=0;i<60;i++)pad.tick(dt);
+    assert(pad.currentClip!=C::roll&&near(pad.rollCurl,0));
     CatStateMachine rest({200,200});bool sleepy=false,lie=false;
     for(int i=0;i<210;i++){auto s=rest.tick(1./30);sleepy|=rest.isDrowsySitting;lie|=s.clip==C::lieDown;}
     assert(sleepy&&lie&&rest.currentClip==C::sleep);
@@ -241,6 +330,7 @@ int main(){
     assert(rest.currentClip==C::sleep);rest.updatePointerTarget({216,200});auto wake=rest.tick(dt);
     assert(wake.clip==C::wakeUp&&has(wake,CatSoundCue::wakeStretch));
     checkGait();checkGestures();checkLieDown();checkDesktopInput();
+    checkWheelTurns();checkPawPriority();checkShakeThresholds();
     checkPlantedActions();
     checkRestTiming();
     checkDizzyRecovery();

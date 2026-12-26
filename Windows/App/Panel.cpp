@@ -10,6 +10,7 @@
 // Closing the window only hides it (no PostQuitMessage); the owner destroys it
 // through ~Panel().
 #include "Panel.h"
+#include "DesktopInput.h"
 
 #include "../Core/CatAnimations.h"
 
@@ -252,8 +253,9 @@ struct Panel::Impl {
 
     bool yarnInit_ = false;
     bool yarnDragging_ = false;
+    bool sandboxDirty_ = false;
     float yarnX_ = 0, yarnY_ = 0, yarnVX_ = 0, yarnVY_ = 0;
-    float sandboxLevel_ = 0.65f;
+    SandboxVolumeInput sandboxSlider_;
 
     LARGE_INTEGER qpcFreq_{};
     LARGE_INTEGER qpcLast_{};
@@ -848,7 +850,9 @@ struct Panel::Impl {
         if (dt <= 0) return;
         if (dt > 0.08) dt = 0.08;
 
-        bool dirty = false;
+        // Painting on every drag packet can starve the desktop cat's WM_TIMER.
+        // Sample every event, but redraw the playground at most once per tick.
+        bool dirty = std::exchange(sandboxDirty_, false);
         if (mode_ == 0 && playing_) {
             CatClip clip = static_cast<CatClip>(selectedClip_);
             const int frames = frameCount(clip);
@@ -1466,11 +1470,11 @@ struct Panel::Impl {
         drawCard(playCard_);
         drawText(L"移动、点击、滚动或拖动毛线球，也可以拖动音量条听猫咪喵叫", fSmall_, playHint_, bText_, DWRITE_TEXT_ALIGNMENT_CENTER);
 
-        const int volume = static_cast<int>(std::lround(sandboxLevel_ * 100));
+        const int volume = static_cast<int>(std::lround(sandboxSlider_.level * 100));
         const R& tr = volumeTrack_;
         fillRound(tr, 15, bWhite_);
         if (volume > 0) {
-            const float fillH = std::max(tr.w, tr.h * sandboxLevel_);
+            const float fillH = std::max(tr.w, tr.h * sandboxSlider_.level);
             fillRound(R{tr.x, tr.y + tr.h - fillH, tr.w, fillH}, 15, bAmber_);
         }
         strokeRound(tr, 15, bLine_, 1.2f);
@@ -1565,10 +1569,8 @@ struct Panel::Impl {
     void setVolumeFromY(float ly) {
         float t = (ly - volumeTrack_.y) / std::max(1.0f, volumeTrack_.h);
         float level = std::clamp(1.0f - t, 0.0f, 1.0f);
-        const float previous = sandboxLevel_;
-        sandboxLevel_ = level;
-        if (std::fabs(level - previous) > 0.05f && sandboxVolume_) sandboxVolume_(level);
-        if (stage_) InvalidateRect(stage_, nullptr, FALSE);
+        if (sandboxSlider_.update(level) && sandboxVolume_) sandboxVolume_(level);
+        sandboxDirty_ = true;
     }
 
     void scrollSheet(float y) {
@@ -1606,7 +1608,7 @@ struct Panel::Impl {
         if (mode < 0 || mode > 2 || mode_ == mode) return;
         cancelDrag();
         mode_ = mode;
-        if (mode == 2) { yarnInit_ = false; sandboxLevel_ = 0.65f; }
+        if (mode == 2) { yarnInit_ = false; sandboxSlider_ = {}; }
         hover_ = HitNone;
         layoutStage();
         if (stage_) InvalidateRect(stage_, nullptr, FALSE);
@@ -1748,7 +1750,7 @@ struct Panel::Impl {
             yarnVY_ = (ny - yarnY_) * 18;
             yarnX_ = nx;
             yarnY_ = ny;
-            if (stage_) InvalidateRect(stage_, nullptr, FALSE);
+            sandboxDirty_ = true;
             break;
         }
         case DragVolume:

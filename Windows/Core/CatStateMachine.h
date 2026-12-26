@@ -101,7 +101,7 @@ public:
     void handleRightClick();
     void handleMiddleClick();
 
-    /// Feeds trackpad (precise pixel) or stepped mouse-wheel deltas into smooth 3-stage 3D rolling.
+    /// Feed precise or stepped deltas into a directional roll with an upright landing.
     void handleScroll(double deltaX, double deltaY, bool isPrecise = false, bool isMomentum = false);
     void handleVolumeChange(float volume, bool muted);
     void setSystemBusy(bool busy);
@@ -147,7 +147,7 @@ private:
         double elapsed = 0.0;
     };
 
-    enum class RollStage { inactive, rolling, settling, uncurling };
+    enum class RollStage { inactive, rolling, uncurling };
 
     struct FootStep {
         double u = 0.0;
@@ -216,6 +216,7 @@ private:
 
     // Pending click-on-arrival lunge when clicking while cat is far behind cursor
     std::optional<PendingClick> pendingClick;
+    int afterStrikeScroll = 0;
 
     // Fascinated laser head-tracking state
     double fascinatedHeadYaw = 0.0;
@@ -228,11 +229,10 @@ private:
     Point leftDownPointer;
     double dragSpeed = 0.0;
 
-    // Physics-based 3-stage 3D scroll roll state
+    // Each roll aims for a complete turn, then opens out on landing.
     RollStage rollStage = RollStage::inactive;
     double rollLandingBounce = 0.0;
-    bool lastScrollWasPrecise = false;
-    double scrollIdleTimer = 0.0;
+    double rollTarget = 0.0;
     double scrollSoundCooldown = 0.0;
 
     // Oscillation / shake detection state
@@ -248,6 +248,7 @@ private:
 
     Point effectiveOrbitCenter(Point pointer) const;
     void triggerClickAction(CatClip clip, float intensity);
+    void startRoll(double direction);
     void advanceScrollRoll(double dt);
     void selectLocomotionOrIdleClip(bool isMoving);
     void enterLieDown(bool fromSitting, double drowsyFactor);

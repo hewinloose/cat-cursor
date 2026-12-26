@@ -21,22 +21,24 @@ struct LeftButtonInput {
     }
 };
 
-// Raw Input has no momentum flag. Keep detents discrete, but convert fractional
-// detents into continuous logical travel and retain sub-threshold remainders.
+struct SandboxVolumeInput {
+    float level = 0.65f;
+    float lastNotified = level;
+    bool update(float next) {
+        level = next;
+        if (std::abs(level - lastNotified) <= 0.05f) return false;
+        lastNotified = level;
+        return true;
+    }
+};
+
+// A nonzero Raw Input packet requests a direction, even for a fine wheel.
+// The state machine coalesces packets during a turn and rejects blocked input.
 struct WheelInput {
-    double remainder[2]{};
     void apply(CatStateMachine& brain, int delta, bool horizontal) {
-        double& pending = remainder[horizontal];
-        if (!brain.config.reactToScroll || brain.isDragging || brain.currentClip == CatClip::spinAndFall) {
-            pending = 0;
-            return;
-        }
-        constexpr int detent = 120;
-        const bool precise = delta % detent != 0;
-        const double distance = precise ? pending + delta * (40.0 / detent) : double(delta) / detent;
-        if (precise && std::abs(distance) <= .45) { pending = distance; return; }
-        pending = 0;
-        brain.handleScroll(horizontal ? distance : 0, horizontal ? 0 : distance, precise);
+        if (!delta) return;
+        const int direction = delta > 0 ? 1 : -1;
+        brain.handleScroll(horizontal ? direction : 0, horizontal ? 0 : direction, delta % 120 != 0);
     }
 };
 
