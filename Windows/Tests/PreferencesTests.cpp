@@ -87,6 +87,11 @@ static void checkPopup() {
     SendMessageW(gear, BM_CLICK, 0, 0);
     HWND window = prefs.hwnd();
     CHECK(IsWindowVisible(window) && GetWindow(window, GW_OWNER) == panel.hwnd());
+    CHECK(!(GetWindowLongPtrW(window, GWL_STYLE) & WS_CAPTION));
+    RECT closeRect{}, client{};
+    CHECK(GetWindowRect(GetDlgItem(window, 207), &closeRect) && GetClientRect(window, &client));
+    MapWindowPoints(nullptr, window, reinterpret_cast<POINT*>(&closeRect), 2);
+    CHECK(closeRect.top < MulDiv(60, GetDpiForWindow(window), 96) && closeRect.right > client.right - MulDiv(60, GetDpiForWindow(window), 96));
     MONITORINFO mi{};
     mi.cbSize = sizeof(mi);
     CHECK(GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &mi));

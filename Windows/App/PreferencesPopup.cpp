@@ -24,8 +24,8 @@ constexpr wchar_t kClassName[] = L"CatCursorPreferencesPopup";
 using namespace panelTheme;
 constexpr int kWidth = 480, kHeight = 412;
 constexpr int kGeneralTop = 76, kShortcutTop = 172;
-constexpr DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
-constexpr DWORD exStyle = WS_EX_TOOLWINDOW | WS_EX_DLGMODALFRAME;
+constexpr DWORD style = WS_POPUP | WS_CLIPCHILDREN;
+constexpr DWORD exStyle = WS_EX_TOOLWINDOW;
 enum : int {
     ID_STARTUP = 201, ID_UPDATE = 202, ID_MODS = 203, ID_KEY = 204,
     ID_APPLY = 205, ID_RESET = 206, ID_CLOSE = 207,
@@ -158,7 +158,7 @@ struct PreferencesPopup::Impl {
         appTagline_ = makeStatic(L"轻巧的桌面猫咪伴侣", SS_CENTER | SS_CENTERIMAGE);
         checkUpdate_ = makeButton(ID_CHECK_UPDATE, L"检查更新");
         updateStatus_ = makeStatic(L"", SS_CENTER | SS_CENTERIMAGE);
-        close_ = makeButton(ID_CLOSE, L"关闭");
+        close_ = makeButton(ID_CLOSE, L"×");
 
         const std::string version = currentVersion();
         std::wstring wideVersion = L"v";
@@ -193,6 +193,8 @@ struct PreferencesPopup::Impl {
             y = std::clamp(y, r.top, std::max(r.top, r.bottom - h));
         }
         SetWindowPos(hwnd_, nullptr, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        HRGN shape = CreateRoundRectRgn(0, 0, w + 1, h + 1, px(28), px(28));
+        if (shape && !SetWindowRgn(hwnd_, shape, TRUE)) DeleteObject(shape);
         auto makeFont = [&](int size, int weight) {
             return CreateFontW(-px(size), 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, kFontFace);
@@ -204,6 +206,7 @@ struct PreferencesPopup::Impl {
         };
         place(generalTab_, 24, 16, 92, 34, body);
         place(aboutTab_, 122, 16, 92, 34, body);
+        place(close_, 424, 16, 32, 32, body);
         place(title_, 38, kGeneralTop, 380, 20, heading);
         place(startup_, 44, 112, 380, 28, body);
         place(yarnTitle_, 38, kShortcutTop, 380, 20, heading);
@@ -221,7 +224,6 @@ struct PreferencesPopup::Impl {
         place(updateHint_, 62, 303, 370, 18, small);
         place(updateStatus_, 44, 326, 392, 20, small);
         place(checkUpdate_, 145, 352, 190, 34, body);
-        place(close_, 354, 352, 78, 34, body);
         if (font_) DeleteObject(font_);
         if (heading_) DeleteObject(heading_);
         if (small_) DeleteObject(small_);
@@ -255,6 +257,21 @@ struct PreferencesPopup::Impl {
         HDC dc = item.hDC;
         const int saved = SaveDC(dc);
         RECT r = item.rcItem;
+        if (item.hwndItem == close_) {
+            const bool hover = (item.itemState & (ODS_SELECTED | ODS_HOTLIGHT)) != 0;
+            FillRect(dc, &r, paper_);
+            SelectObject(dc, GetStockObject(DC_BRUSH));
+            SelectObject(dc, GetStockObject(DC_PEN));
+            SetDCPenColor(dc, hover ? kGdiAmber : kGdiLine);
+            SetDCBrushColor(dc, hover ? kGdiWhite : kGdiPaper);
+            RoundRect(dc, r.left, r.top, r.right, r.bottom, px(12), px(12));
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, kGdiInk);
+            SelectObject(dc, font_);
+            DrawTextW(dc, L"×", 1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            RestoreDC(dc, saved);
+            return;
+        }
         const bool primary = item.hwndItem == checkUpdate_ || item.hwndItem == apply_;
         const bool selected = item.itemState & ODS_SELECTED;
         const bool activeTab = (item.hwndItem == generalTab_ && !aboutPage_) || (item.hwndItem == aboutTab_ && aboutPage_);
