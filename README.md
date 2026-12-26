@@ -177,13 +177,13 @@ open build/CatCursor.app
 
 ```bash
 # Verify all 14 bundled MP3 cat sound assets decode cleanly
-macOS/.build/release/CatCursor --verify-audio
+build/CatCursor.app/Contents/MacOS/CatCursor --verify-audio
 
 # Export a 1024x1024 die-cut vector app icon PNG
-macOS/.build/release/CatCursor --export-icon icon.png 1024
+build/CatCursor.app/Contents/MacOS/CatCursor --export-icon icon.png 1024
 
 # Render a 4x5 visual QA contact sheet across coats, FX, and Show bones
-macOS/.build/release/CatCursor --render-qa-sheet qa-sheet.png
+build/CatCursor.app/Contents/MacOS/CatCursor --render-qa-sheet qa-sheet.png
 ```
 
 ---

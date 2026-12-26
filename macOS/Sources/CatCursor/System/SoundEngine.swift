@@ -398,16 +398,9 @@ public final class SoundEngine {
 
     // MARK: - Asset Loading & Loop Slicing
 
-    private func resolveSoundURL(for id: SoundID) -> URL? {
-        if let appBundleURL = Bundle.main.url(forResource: id.rawValue, withExtension: "mp3", subdirectory: "Sounds") {
-            return appBundleURL
-        }
-        return CatSounds.url(for: id.rawValue)
-    }
-
     private func loadAllAssets() {
         for id in SoundID.allCases {
-            guard let url = resolveSoundURL(for: id),
+            guard let url = CatSounds.url(for: id.rawValue),
                   let decoded = decodeMP3(at: url) else {
                 continue
             }

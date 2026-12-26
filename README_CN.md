@@ -177,13 +177,13 @@ open build/CatCursor.app
 
 ```bash
 # 校验 14 个内置猫声 MP3 资源是否全部正常加载解码
-macOS/.build/release/CatCursor --verify-audio
+build/CatCursor.app/Contents/MacOS/CatCursor --verify-audio
 
 # 导出 1024x1024 矢量贴纸应用图标 PNG
-macOS/.build/release/CatCursor --export-icon icon.png 1024
+build/CatCursor.app/Contents/MacOS/CatCursor --export-icon icon.png 1024
 
 # 生成 4x5 视觉 QA 检视图（覆盖多毛色、FX 特效与骨骼模式）
-macOS/.build/release/CatCursor --render-qa-sheet qa-sheet.png
+build/CatCursor.app/Contents/MacOS/CatCursor --render-qa-sheet qa-sheet.png
 ```
 
 ---
