@@ -127,18 +127,21 @@ void visibleSurface(const Rig& w,int width,int height,double density,std::vector
                 if(h<=0)continue;
                 double depth=z+zx*dx+zy*dy+std::sqrt(h*variance);
                 auto& hit=hits[j*width+i];
+                // A weld bridges uncovered surfaces; it must not repaint the
+                // skull or either ear where we already have an exact hit.
+                if(w.part[a]!=w.part[b] && hit.index>=0 && w.part[hit.index]>=Rig::partSkull)continue;
                 if(depth>hit.depth)hit={depth,u<.5?a:b};
             }
         }
     };
-    for(int k=0;k<w.count;++k){
-        stamp(k,k,0);
-        // Thin ear slices and narrow tail joints can be farther apart than
-        // their radii. Join their depth samples before testing occlusion.
-        if((w.part[k]==Rig::partTail || w.part[k]>=Rig::partEarL) &&
-           k+1<w.count && w.part[k]==w.part[k+1]){
-            double span=std::hypot(w.cx[k+1]-w.cx[k],w.cy[k+1]-w.cy[k]);
-            int n=int(std::ceil(span/.8));
+    for(int k=0;k<w.count;++k)stamp(k,k,0);
+    // Follow the same spans as the SDF, including each ear's final bridge
+    // to the skull. Adjacent part IDs alone miss these two mixed spans.
+    for(const auto& span:w.spans){
+        if(span.part!=Rig::partTail && span.part<Rig::partEarL)continue;
+        for(int k=span.a;k<span.b;++k){
+            double distance=std::hypot(w.cx[k+1]-w.cx[k],w.cy[k+1]-w.cy[k]);
+            int n=int(std::ceil(distance/.8));
             for(int i=1;i<n;++i)stamp(k,k+1,double(i)/n);
         }
     }

@@ -50,6 +50,7 @@ try {
         if ($check.ExitCode -eq 3) { Write-Warning 'Not all MP3 files decoded. Check Windows Media Feature Pack.' }
         elseif ($check.ExitCode) { throw "Native check failed: $command ($($check.ExitCode))" }
     }
+    & "$PSScriptRoot\Tests\EarRootCheck.ps1" -Sheet "$work\coats.png"
     foreach ($file in 'CatCursor.exe','preview.png','ear-views.png','coats.png') {
         Copy-Item "$work\$file" "$out\$file" -Force
     }
