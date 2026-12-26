@@ -1304,20 +1304,43 @@ CatPose blend(const CatPose& a, const CatPose& b, double weight) {
 }
 
 double applyYarnPlay(CatPose& pose, double seconds) {
-    // Settle on the haunches first. One paw guides the ball across while the
-    // other lifts clear on its return arc, then they trade roles.
-    const double phase = tau * (seconds - .24) / 1.16;
-    const double swing = std::sin(phase);
-    const double travel = 7.5 * swing;
-    const auto paw = [&](double side) {
-        const double lift = std::max(0., side * std::cos(phase));
-        return CatPose::LegTarget{side * 14 + travel, 2 + 9 * lift, 30 - 9 * lift, .32 * lift};
+    constexpr double turn = 2.5, tapGap = .30, contact = .10, range = 7.5;
+    const double elapsed = std::max(0., seconds - .40);
+    const double t = std::fmod(elapsed, turn);
+    const double side = std::fmod(elapsed, 2 * turn) < turn ? 1. : -1.;
+
+    // The first nudge starts at the drop point. Later turns start where the
+    // previous roll ended, even though the paws have already come to rest.
+    const double start = elapsed < turn ? 0. : side * range;
+    const auto roll = [](double progress) {
+        const double remaining = 1 - clamp(progress);
+        return 1 - remaining * remaining;
+    };
+    const double first = roll((t - contact) / tapGap);
+    const double second = roll((t - tapGap - contact) / 2.);
+    const double travel = mix(start, -side * range, .28 * first + .72 * second);
+    const double swing = travel / range;
+
+    // Lift, reach in and withdraw twice, then leave both paws planted.
+    const double stroke = t < tapGap ? t : t - tapGap;
+    const double reach = win(stroke, .03, .27, .09);
+    const double lift = bump(stroke, .065, .065) + bump(stroke, .21, .07);
+    const auto paw = [&](double pawSide) {
+        CatPose::LegTarget target{pawSide * 16, 0, 18, 0};
+        if (pawSide == side) {
+            const double inward = ss(contact, .18, stroke);
+            target.x = mix(target.x, travel + side * (13 - 4 * inward), reach) + side * 3 * lift;
+            target.y = 2 * reach + 8 * lift;
+            target.z += 13 * reach;
+            target.curl = .32 * lift;
+        }
+        return target;
     };
     CatPose play = pose;
     play.legFL = paw(1);
     play.legFR = paw(-1);
     play.head.x += 2 * swing;
-    play.head.y -= 3 + std::cos(phase * 2);
+    play.head.y -= 3 + reach;
     play.head.yaw = .13 * swing;
     play.head.pitch = .32;
     play.head.roll = -.08 * swing;

@@ -13,25 +13,53 @@ static bool has(const CatFrameSnapshot& snap,CatSoundCue::Kind cue){
     return std::any_of(snap.soundCues.begin(),snap.soundCues.end(),[cue](auto c){return c.kind==cue;});
 }
 static void checkYarnPaws(){
-    for(double scale:{27.6,46.,73.6}){
+    for(double scale:{27.6,46.,73.6})for(int hz:{30,60,120}){
         CatStateMachine cat({}, {}, CursorFollowMode::onPointer,scale);
         cat.setYarnTarget(Point{300,150});
-        for(int i=0;i<90;i++)cat.tick(dt);
-        bool left=false,right=false;
-        for(int i=0;i<120;i++){
-            auto f=cat.tick(dt);
+        const double step=1./hz;
+        auto f=cat.tick(step);
+        for(int i=0;i<2*hz&&f.clip!=C::sit;i++)f=cat.tick(step);
+        assert(f.clip==C::sit);
+        for(int i=0;i<hz/3;i++)cat.tick(step); // Let the sit transition finish.
+        int taps=0,lastTap=0,side=0;
+        bool extended=false;
+        double beforeTap=0,start=0,middle=0;
+        for(int i=0;i<7*hz;i++){
+            f=cat.tick(step);
             assert(f.clip==C::sit&&near(f.pose.pelvis.y,14));
-            auto rig=CatRigSolver::solve(f.pose);
-            auto l=CatProjection::screenOffsetFromCenter(rig.legFL.foot,f.yaw,scale);
-            auto r=CatProjection::screenOffsetFromCenter(rig.legFR.foot,f.yaw,scale);
-            // Each front paw takes a turn crossing inward, within reach of the rolling ball.
-            auto touches=[&](Point paw){return std::hypot(paw.x-f.yarnOffsetX,f.position.y+paw.y-150)<.31*scale;};
-            left|=l.x<.19*scale&&r.x<-.26*scale&&f.yarnOffsetX<-.07*scale&&touches(l);
-            right|=r.x>-.19*scale&&l.x>.26*scale&&f.yarnOffsetX>.07*scale&&touches(r);
+            const bool left=f.pose.legFL.z>27,right=f.pose.legFR.z>27;
+            assert(!(left&&right));
+            if((left||right)&&!extended){
+                const int paw=left?1:-1;
+                const double gap=(i-lastTap)*step;
+                if(taps%2)assert(paw==side&&gap>.20&&gap<.40);
+                else if(taps)assert(paw==-side&&gap>1.8&&gap<2.6);
+                beforeTap=f.yarnOffsetX;
+                side=paw;
+                lastTap=i;
+                ++taps;
+            }
+            if(extended&&!left&&!right)assert(side*(beforeTap-f.yarnOffsetX)>.003*scale);
+            extended=left||right;
+            if(extended){
+                auto rig=CatRigSolver::solve(f.pose);
+                auto paw=CatProjection::screenOffsetFromCenter(left?rig.legFL.foot:rig.legFR.foot,f.yaw,scale);
+                assert(std::hypot(paw.x-f.yarnOffsetX,f.position.y+paw.y-150)<.31*scale);
+            }
+            if(taps&&taps%2==0){
+                const int elapsed=i-lastTap;
+                if(elapsed>=hz/3&&elapsed<=hz*3/2)
+                    assert(f.pose.legFL.z<22&&f.pose.legFR.z<22);
+                // Compare equal half-second intervals after both paws have withdrawn.
+                const double roll=-side*f.yarnOffsetX;
+                if(elapsed==hz/2)start=roll;
+                if(elapsed==hz)middle=roll;
+                if(elapsed==hz*3/2)assert(middle-start>roll-middle&&roll-middle>.005*scale);
+            }
         }
-        assert(left&&right);
+        assert(taps==6);
         cat.setYarnTarget(Point{300,150},true);
-        assert(cat.tick(dt).yarnOffsetX==0);
+        assert(cat.tick(step).yarnOffsetX==0);
     }
 }
 static void checkYarnChase(){
