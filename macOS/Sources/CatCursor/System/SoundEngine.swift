@@ -2,6 +2,7 @@ import Foundation
 import AVFoundation
 import QuartzCore
 import CatCursorCore
+import CatCursorAssets
 
 /// Audio engine playing the original cat-cursor-xi.vercel.app MP3 recordings via `AVAudioEngine`,
 /// matching the site's exact coat pitch scaling, non-repeating meow/mew selection, loop boundaries,
@@ -401,10 +402,7 @@ public final class SoundEngine {
         if let appBundleURL = Bundle.main.url(forResource: id.rawValue, withExtension: "mp3", subdirectory: "Sounds") {
             return appBundleURL
         }
-        if let swiftPMURL = Bundle.module.url(forResource: id.rawValue, withExtension: "mp3", subdirectory: "Sounds") {
-            return swiftPMURL
-        }
-        return nil
+        return CatSounds.url(for: id.rawValue)
     }
 
     private func loadAllAssets() {

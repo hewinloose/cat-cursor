@@ -1,17 +1,17 @@
 <div align="center">
 
-# Cat Cursor for macOS
+# Cat Cursor
 
-**A native macOS desktop companion and procedural 3D cat cursor — built in pure Swift with zero third-party dependencies.**
-
-*纯 Swift 零依赖打造的 macOS 原生桌面猫咪光标伴侣：实时 3D 解析 IK 骨骼、9 部件 SDF 轮廓渲染、17 段程序化动画与原声猫叫反馈。*
+**A desktop cat that follows your cursor, with separate macOS (Swift) and Windows (C#) apps.**
 
 <p>
   <a href="README.md"><strong>English</strong></a>
   &nbsp;&middot;&nbsp;
   <a href="README_CN.md">简体中文</a>
   &nbsp;&middot;&nbsp;
-  <a href="Windows/README.md">Windows x64</a>
+  <a href="macOS/">macOS source</a>
+  &nbsp;&middot;&nbsp;
+  <a href="Windows/README.md">Windows guide</a>
 </p>
 
 <p>
@@ -41,7 +41,18 @@
 
 ---
 
-## Highlights
+## Build by platform
+
+Run these commands from the repository root. Both apps use the 14 recordings in `Shared/Sounds/`. Neither requires the other platform's toolchain.
+
+| Platform | Build command | Launch |
+| --- | --- | --- |
+| [Windows 10/11 x64](Windows/README.md) | `powershell -NoProfile -ExecutionPolicy Bypass -File .\Windows\build.ps1` | `build\windows\CatCursor.exe` |
+| [macOS 14+](macOS/) | `./macOS/scripts/build-app.sh` | `build/CatCursor.app` |
+
+The demos, shortcuts, downloads, and development notes below describe the macOS app.
+
+## macOS Highlights
 
 - **Real-Time 3D Procedural Rig & SDF Sticker Renderer**: No pre-baked video sprites. Every frame is solved from an analytic 3D skeleton with 2-bone leg IK, a 12-segment tail, and 9-part Signed Distance Field (SDF) metaball blending, extracted via Marching Squares into a crisp Retina die-cut white sticker silhouette.
 - **17 Expressive Animations**: `Idle`, `Walk`, `Run`, `Sit`, `Loading`, `Lie down`, `Sleep`, `Wake up`, `Left paw`, `Right paw`, `Both paws`, `Drag`, `Spin and fall`, `Purr and turn`, `Stretch`, `Meow`, and `Roll`.
@@ -146,17 +157,17 @@ Requires **macOS 14.0 (Sonoma)** or later and **Swift 6.0+** / Xcode Command Lin
 
 ```bash
 # Clone the repository
-git clone https://github.com/wxwxOk/cat-cursor.git
+git clone https://github.com/hewinloose/cat-cursor.git
 cd cat-cursor
 
 # Run unit tests (16 tests covering all 17 clips, state machine, IK, and offscreen rendering)
-swift test
+swift test --package-path macOS
 
 # Build release binary, generate AppIcon.icns, bundle audio assets, and ad-hoc sign build/CatCursor.app
-./scripts/build-app.sh
+./macOS/scripts/build-app.sh
 
 # Or build a Universal Binary (arm64 + x86_64)
-./scripts/build-app.sh --universal
+./macOS/scripts/build-app.sh --universal
 
 # Launch the Menu Bar app
 open build/CatCursor.app
@@ -166,13 +177,13 @@ open build/CatCursor.app
 
 ```bash
 # Verify all 14 bundled MP3 cat sound assets decode cleanly
-.build/release/CatCursor --verify-audio
+macOS/.build/release/CatCursor --verify-audio
 
 # Export a 1024x1024 die-cut vector app icon PNG
-.build/release/CatCursor --export-icon icon.png 1024
+macOS/.build/release/CatCursor --export-icon icon.png 1024
 
 # Render a 4x5 visual QA contact sheet across coats, FX, and Show bones
-.build/release/CatCursor --render-qa-sheet qa-sheet.png
+macOS/.build/release/CatCursor --render-qa-sheet qa-sheet.png
 ```
 
 ---
@@ -189,30 +200,23 @@ open build/CatCursor.app
 
 ```text
 cat-cursor/
-├── Package.swift
-├── scripts/
-│   └── build-app.sh                         # Release build + .app bundle + AppIcon.icns + codesign
-├── Sources/
-│   ├── CatCursorCore/                       # Pure Swift reusable animation & rendering library
-│   │   ├── App/AppSettings.swift            # Persistent UserDefaults preferences
-│   │   ├── Core/CatTypes.swift              # 17 clips, 5 coats, Vec3, FX channels, sound cues
-│   │   ├── Core/CatSkeleton.swift           # Analytic 3D skeleton, 2-bone IK & 22° projection
-│   │   ├── Core/CatAnimations.swift         # Keyframed pose evaluation & 3D roll synthesis
-│   │   ├── Core/CatStateMachine.swift       # Real-time behavioral brain & gesture analyzer
-│   │   └── Rendering/CatRenderer.swift      # 9-part SDF Marching Squares renderer & comic FX
-│   └── CatCursor/                           # macOS AppKit / SwiftUI Menu Bar host application
-│       ├── main.swift                       # App entry + headless QA/icon/audio verification flags
-│       ├── App/AppDelegate.swift            # 60Hz loop, status bar item & subsystem wiring
-│       ├── System/InputMonitor.swift        # Global/local mouse, scroll & ⌘⌥P hotkey monitor
-│       ├── System/VolumeMonitor.swift       # CoreAudio system output volume & mute listener
-│       ├── System/SoundEngine.swift         # AVAudioEngine 14-asset playback & loop crossfades
-│       ├── UI/CatOverlayWindow.swift        # Click-through multi-Space cat & pointer-dot panels
-│       ├── UI/MenuBarPopoverView.swift      # SwiftUI Menu Bar control panel
-│       ├── UI/MechanismInspectorWindow.swift# Playground, Sprite Sheet & 360° Mechanism window
-│       ├── UI/MenuBarIconRenderer.swift     # Dynamic macOS template status bar icon
-│       └── Resources/Sounds/                # 14 bundled MP3 cat recordings
-└── Tests/CatCursorTests/
-    └── CatCursorCoreTests.swift             # Core kinematics, state machine & rendering tests
+├── macOS/
+│   ├── Package.swift             # Swift package entry point
+│   ├── Sources/
+│   │   ├── CatCursor/            # Menu bar, input, audio and windows
+│   │   └── CatCursorCore/        # Rig, animation, state machine and rendering
+│   ├── Tests/                    # Swift unit tests
+│   └── scripts/build-app.sh      # Build, bundle and sign the app
+├── Windows/
+│   ├── Sources/                  # C# companion, renderer and controls
+│   ├── Tests/                    # Rendering regression checks
+│   ├── build.ps1                 # Build the standalone EXE
+│   └── README.md                 # Windows usage and build guide
+├── Shared/
+│   ├── Sounds/                   # MP3 recordings used by both apps
+│   ├── Package.swift             # Local SwiftPM resource package
+│   └── CatSounds.swift           # SwiftPM sound lookup
+└── docs/media/                   # Screenshots and demos
 ```
 
 ---

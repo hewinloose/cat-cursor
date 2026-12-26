@@ -1,17 +1,17 @@
 <div align="center">
 
-# Cat Cursor for macOS
+# Cat Cursor
 
-**纯 Swift 零依赖打造的 macOS 原生桌面猫咪光标伴侣**
-
-*Native macOS desktop companion & real-time 3D procedural cat cursor — written in pure Swift with zero third-party dependencies.*
+**跟随鼠标的桌面猫咪伴侣，提供独立的 macOS（Swift）和 Windows（C#）实现。**
 
 <p>
   <a href="README.md">English</a>
   &nbsp;&middot;&nbsp;
   <a href="README_CN.md"><strong>简体中文</strong></a>
   &nbsp;&middot;&nbsp;
-  <a href="Windows/README.md">Windows 版本</a>
+  <a href="macOS/">macOS 源码</a>
+  &nbsp;&middot;&nbsp;
+  <a href="Windows/README.md">Windows 使用与构建</a>
 </p>
 
 <p>
@@ -41,7 +41,18 @@
 
 ---
 
-## 核心特性
+## 按平台构建
+
+以下命令均在仓库根目录执行。两端共用 `Shared/Sounds/` 的 14 个音效，无需安装另一平台的工具链。
+
+| 平台 | 构建命令 | 启动文件 |
+| --- | --- | --- |
+| [Windows 10/11 x64](Windows/README.md) | `powershell -NoProfile -ExecutionPolicy Bypass -File .\Windows\build.ps1` | `build\windows\CatCursor.exe` |
+| [macOS 14+](macOS/) | `./macOS/scripts/build-app.sh` | `build/CatCursor.app` |
+
+下方的功能演示、快捷键、安装包和开发说明针对 macOS 版。
+
+## macOS 核心特性
 
 - **实时 3D 解析 IK 骨架与 SDF 贴纸渲染**：并非静态贴图帧，而是每帧由 3D 关节骨架、四肢 2-Bone IK、12 节柔性尾巴与 9 部件有向距离场（SDF）融球实时求值，经 Marching Squares 提取矢量轮廓，呈现 Retina 级高清白色贴纸描边。
 - **17 段程序化猫咪动画**：完整涵盖 `Idle`、`Walk`、`Run`、`Sit`、`Loading`、`Lie down`、`Sleep`、`Wake up`、`Left paw`、`Right paw`、`Both paws`、`Drag`、`Spin and fall`、`Purr and turn`、`Stretch`、`Meow` 与 `Roll`。
@@ -146,17 +157,17 @@ open /Applications/CatCursor.app
 
 ```bash
 # 克隆仓库
-git clone https://github.com/wxwxOk/cat-cursor.git
+git clone https://github.com/hewinloose/cat-cursor.git
 cd cat-cursor
 
 # 运行单元测试（16 项测试，覆盖全部 17 段动画、状态机、IK 与离屏渲染）
-swift test
+swift test --package-path macOS
 
 # 编译 Release 版本、生成矢量 AppIcon.icns、打包音频资源并自签名输出 build/CatCursor.app
-./scripts/build-app.sh
+./macOS/scripts/build-app.sh
 
 # 或编译 Apple Silicon + Intel 通用二进制版本
-./scripts/build-app.sh --universal
+./macOS/scripts/build-app.sh --universal
 
 # 启动菜单栏应用
 open build/CatCursor.app
@@ -166,13 +177,13 @@ open build/CatCursor.app
 
 ```bash
 # 校验 14 个内置猫声 MP3 资源是否全部正常加载解码
-.build/release/CatCursor --verify-audio
+macOS/.build/release/CatCursor --verify-audio
 
 # 导出 1024x1024 矢量贴纸应用图标 PNG
-.build/release/CatCursor --export-icon icon.png 1024
+macOS/.build/release/CatCursor --export-icon icon.png 1024
 
 # 生成 4x5 视觉 QA 检视图（覆盖多毛色、FX 特效与骨骼模式）
-.build/release/CatCursor --render-qa-sheet qa-sheet.png
+macOS/.build/release/CatCursor --render-qa-sheet qa-sheet.png
 ```
 
 ---
@@ -189,30 +200,23 @@ open build/CatCursor.app
 
 ```text
 cat-cursor/
-├── Package.swift
-├── scripts/
-│   └── build-app.sh                         # Release 编译 + .app 打包 + 图标生成 + 签名脚本
-├── Sources/
-│   ├── CatCursorCore/                       # 纯 Swift 核心动画与渲染库
-│   │   ├── App/AppSettings.swift            # UserDefaults 持久化设置
-│   │   ├── Core/CatTypes.swift              # 17 段动画枚举、5 毛色、Vec3、FX 通道与音效事件
-│   │   ├── Core/CatSkeleton.swift           # 解析 3D 骨骼、2-Bone IK 与 22° 相机投影
-│   │   ├── Core/CatAnimations.swift         # 关键帧姿态求值与 3D 滚球合成
-│   │   ├── Core/CatStateMachine.swift       # 实时行为状态机与手势/晃动分析器
-│   │   └── Rendering/CatRenderer.swift      # 9 部件 SDF Marching Squares 渲染与漫画特效
-│   └── CatCursor/                           # macOS AppKit / SwiftUI 菜单栏宿主应用
-│       ├── main.swift                       # 应用入口及离屏校验/导出参数
-│       ├── App/AppDelegate.swift            # 60Hz 主循环、状态栏图标与子系统协调
-│       ├── System/InputMonitor.swift        # 全局/本地键鼠、滚轮与 ⌘⌥P 热键监听
-│       ├── System/VolumeMonitor.swift       # CoreAudio 系统音量与静音实时监听
-│       ├── System/SoundEngine.swift         # AVAudioEngine 14 音效管理与循环淡入淡出
-│       ├── UI/CatOverlayWindow.swift        # 跨全屏穿透浮窗与零延迟目标点面板
-│       ├── UI/MenuBarPopoverView.swift      # SwiftUI 菜单栏控制面板
-│       ├── UI/MechanismInspectorWindow.swift# Playground、精灵表与 360° 机制检视窗口
-│       ├── UI/MenuBarIconRenderer.swift     # 动态菜单栏模板图标渲染
-│       └── Resources/Sounds/                # 14 个原生猫咪 MP3 音效资源
-└── Tests/CatCursorTests/
-    └── CatCursorCoreTests.swift             # 运动学、状态机与渲染核心单元测试
+├── macOS/
+│   ├── Package.swift             # Swift 包入口
+│   ├── Sources/
+│   │   ├── CatCursor/            # 菜单栏、输入、音效与窗口
+│   │   └── CatCursorCore/        # 骨架、动画、状态机与渲染
+│   ├── Tests/                    # Swift 单元测试
+│   └── scripts/build-app.sh      # 构建、打包与签名
+├── Windows/
+│   ├── Sources/                  # C# 桌面伴侣、渲染与设置
+│   ├── Tests/                    # 渲染回归检查
+│   ├── build.ps1                 # 编译并生成单文件 EXE
+│   └── README.md                 # Windows 使用与构建说明
+├── Shared/
+│   ├── Sounds/                   # 两端共用的 MP3 音效
+│   ├── Package.swift             # SwiftPM 本地资源包
+│   └── CatSounds.swift           # SwiftPM 音效查找
+└── docs/media/                   # 文档图片和演示动画
 ```
 
 ---

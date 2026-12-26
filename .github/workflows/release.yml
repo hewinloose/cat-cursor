@@ -48,14 +48,14 @@ jobs:
           xcodebuild -version
 
       - name: Run unit tests
-        run: swift test
+        run: swift test --package-path macOS
 
       - name: Build universal CatCursor.app (arm64 + x86_64)
         env:
           APP_VERSION: ${{ steps.meta.outputs.version }}
           APP_BUILD_NUMBER: ${{ github.run_number }}
         run: |
-          ./scripts/build-app.sh --universal
+          ./macOS/scripts/build-app.sh --universal
           lipo -info build/CatCursor.app/Contents/MacOS/CatCursor
           codesign --verify --deep --strict --verbose=2 build/CatCursor.app
           SOUND_COUNT=$(ls -1 build/CatCursor.app/Contents/Resources/Sounds/*.mp3 | wc -l | tr -d ' ')

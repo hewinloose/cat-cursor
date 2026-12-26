@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+PACKAGE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT_DIR="$(dirname "$PACKAGE_DIR")"
 APP_NAME="CatCursor"
 RAW_VERSION="${APP_VERSION:-1.0.0}"
 BUNDLE_VERSION="${RAW_VERSION#v}"
@@ -20,7 +21,7 @@ if [[ "${1:-}" == "--universal" ]]; then
 fi
 
 echo "==> Building ${APP_NAME} (${BUILD_LABEL})..."
-cd "$ROOT_DIR"
+cd "$PACKAGE_DIR"
 swift build "${BUILD_ARGS[@]}"
 
 BIN_PATH="$(swift build "${BUILD_ARGS[@]}" --show-bin-path)/${APP_NAME}"
@@ -36,7 +37,7 @@ cp "$BIN_PATH" "$MACOS_DIR/${APP_NAME}"
 chmod +x "$MACOS_DIR/${APP_NAME}"
 
 echo "==> Bundling original cat audio assets..."
-cp -R "$ROOT_DIR/Sources/CatCursor/Resources/Sounds" "$RESOURCES_DIR/Sounds"
+cp -R "$ROOT_DIR/Shared/Sounds" "$RESOURCES_DIR/Sounds"
 
 echo "==> Generating vector sticker AppIcon.icns..."
 MASTER_ICON="$ROOT_DIR/build/icon_1024.png"

@@ -13,7 +13,7 @@ Windows 10 / 11 x64，需 .NET Framework 4.8（常规新版系统已内置）。
 
 ## 构建
 
-在仓库根目录运行 Windows PowerShell：
+`Windows/Sources/` 存放 C# 源码，`Windows/Tests/` 存放渲染检查。构建只需要 `Windows/`、`Shared/Sounds/` 和根目录的 `LICENSE`，不依赖 macOS 工程或 Swift。请在仓库根目录运行 Windows PowerShell：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Windows\build.ps1

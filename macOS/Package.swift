@@ -16,6 +16,9 @@ let package = Package(
             targets: ["CatCursor"]
         )
     ],
+    dependencies: [
+        .package(path: "../Shared")
+    ],
     targets: [
         .target(
             name: "CatCursorCore",
@@ -23,11 +26,11 @@ let package = Package(
         ),
         .executableTarget(
             name: "CatCursor",
-            dependencies: ["CatCursorCore"],
-            path: "Sources/CatCursor",
-            resources: [
-                .copy("Resources/Sounds")
-            ]
+            dependencies: [
+                "CatCursorCore",
+                .product(name: "CatCursorAssets", package: "Shared")
+            ],
+            path: "Sources/CatCursor"
         ),
         .testTarget(
             name: "CatCursorTests",
