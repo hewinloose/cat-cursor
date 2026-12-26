@@ -160,6 +160,7 @@ struct Panel::Impl {
     std::function<void()> changed_;
     std::function<void(CatClip)> play_;
     std::function<void(float)> sandboxVolume_;
+    std::function<void(CatSoundCue)> previewSound_;
 
     HWND hwnd_ = nullptr;
     HWND stage_ = nullptr;
@@ -254,9 +255,9 @@ struct Panel::Impl {
     bool qpcValid_ = false;
 
     Impl(Settings& settings, std::function<void()> changed, std::function<void(CatClip)> play,
-         std::function<void(float)> sandboxVolume)
+         std::function<void(float)> sandboxVolume, std::function<void(CatSoundCue)> previewSound)
         : settings_(settings), changed_(std::move(changed)), play_(std::move(play)),
-          sandboxVolume_(std::move(sandboxVolume)) {
+          sandboxVolume_(std::move(sandboxVolume)), previewSound_(std::move(previewSound)) {
         QueryPerformanceFrequency(&qpcFreq_);
         initialize();
     }
@@ -1522,6 +1523,12 @@ struct Panel::Impl {
         selectedClip_ = index;
         frameFloat_ = 0;
         playing_ = true;
+        switch (static_cast<CatClip>(index)) {
+        case CatClip::meow: previewSound_({CatSoundCue::meow, 1.0}); break;
+        case CatClip::purrAndTurn: previewSound_({CatSoundCue::purr}); break;
+        case CatClip::spinAndFall: previewSound_({CatSoundCue::spinDizzy}); break;
+        default: break;
+        }
         if (stage_) InvalidateRect(stage_, nullptr, FALSE);
     }
 
@@ -1754,7 +1761,10 @@ struct Panel::Impl {
     void onStageMouseUp() {
         const int kind = dragKind_;
         dragKind_ = DragNone;
-        if (kind == DragYarn) yarnDragging_ = false;
+        if (kind == DragYarn) {
+            yarnDragging_ = false;
+            previewSound_({CatSoundCue::pawTap, 0.7});
+        }
         if (kind != DragNone) {
             if (stage_ && GetCapture() == stage_) ReleaseCapture();
             if (stage_) InvalidateRect(stage_, nullptr, FALSE);
@@ -1892,8 +1902,9 @@ struct Panel::Impl {
 // Panel public API.
 
 Panel::Panel(Settings& settings, std::function<void()> changed, std::function<void(CatClip)> play,
-             std::function<void(float)> sandboxVolume)
-    : impl(std::make_unique<Impl>(settings, std::move(changed), std::move(play), std::move(sandboxVolume))) {}
+             std::function<void(float)> sandboxVolume, std::function<void(CatSoundCue)> previewSound)
+    : impl(std::make_unique<Impl>(settings, std::move(changed), std::move(play),
+                                  std::move(sandboxVolume), std::move(previewSound))) {}
 
 Panel::~Panel() = default;
 

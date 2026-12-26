@@ -11,6 +11,61 @@ static bool near(double a,double b){return std::abs(a-b)<1e-6;}
 static bool has(const CatFrameSnapshot& snap,CatSoundCue::Kind cue){
     return std::any_of(snap.soundCues.begin(),snap.soundCues.end(),[cue](auto c){return c.kind==cue;});
 }
+// Match the input traces and tolerances in CatCursorCoreTests.swift.
+static void checkGait(){
+    auto check=[](C clip,CatPose::LegTarget CatPose::*leg,double swing,double stance){
+        auto at=[&](double t){return CatAnimations::evaluate(clip,t).*leg;};
+        assert(at(swing+.01).z>at(swing-.01).z);
+        assert(at(stance+.01).z<at(stance-.01).z);
+        if(clip==C::walk)assert(at(swing-.01).y>4&&std::abs(at(stance-.01).y)<.01);
+    };
+    double phase=0;
+    for(auto leg:{&CatPose::legBL,&CatPose::legFL,&CatPose::legBR,&CatPose::legFR}){
+        check(C::walk,leg,fmod(phase+.81,1.),fmod(phase+.31,1.));phase+=.25;
+    }
+    check(C::run,&CatPose::legFL,.145,.645);
+    check(C::drag,&CatPose::legBL,.81,.31);
+}
+static void checkGestures(){
+    for(bool hard:{false,true}){
+        CatStateMachine shake({300,300});
+        const C expected=hard?C::spinAndFall:C::purrAndTurn;
+        for(int i=0;i<24&&shake.currentClip!=expected;i++){
+            double offset=(i/(hard?2:4)%2?-1:1)*(hard?140.:32.);
+            shake.updatePointerTarget({300+offset,300});shake.tick(dt);
+        }
+        assert(shake.currentClip==expected);
+    }
+    CatStateMachine tease({400,300});std::optional<Point> anchor;
+    double low=pi,high=-pi;
+    for(int i=1;i<=90;i++){
+        tease.updatePointerTarget({400+sin(i*dt*2*pi*2.2)*110,300});
+        auto frame=tease.tick(dt);
+        if(!tease.isFascinatedTracking)continue;
+        if(!anchor)anchor=frame.position;
+        assert(hypot(frame.position.x-anchor->x,frame.position.y-anchor->y)<6);
+        low=std::min(low,frame.pose.head.yaw);high=std::max(high,frame.pose.head.yaw);
+    }
+    assert(anchor&&high-low>.7);
+    tease.updatePointerTarget({510,300});bool pounce=false;
+    for(int i=0;i<20&&!pounce;i++)pounce=tease.tick(dt).clip==C::run||tease.isPouncing;
+    assert(pounce);
+    CatStateMachine far({200,200});far.handleLeftClick({420,200});
+    assert(far.tick(dt).clip==C::run);
+    for(int i=0;i<30&&far.currentClip!=C::leftPaw;i++)far.tick(dt);
+    assert(far.currentClip==C::leftPaw&&hypot(far.position.x-420,far.position.y-200)<45);
+}
+static void checkLieDown(){
+    CatStateMachine standing({200,200}),sitting({200,200});
+    standing.tick(dt);standing.triggerManualClip(C::lieDown);
+    auto start=standing.tick(dt);assert(start.clip==C::lieDown&&start.progress<.05);
+    for(int i=0;i<120;i++)sitting.tick(dt);
+    assert(sitting.currentClip==C::sit);sitting.triggerManualClip(C::lieDown);
+    auto seated=sitting.tick(dt);
+    assert(seated.clip==C::lieDown&&std::abs(seated.progress-CatAnimations::lieDownSeatedProgress)<.02);
+    for(int i=0;i<100;i++)assert(sitting.tick(dt).pose.pelvis.y<16);
+    assert(sitting.currentClip==C::sleep);
+}
 int main(){
     auto ws=std::make_unique<RigWorkspace>();int frames=0;
     for(int i=0;i<17;i++){
@@ -70,5 +125,6 @@ int main(){
     rest.updatePointerTarget({205,200});for(int i=0;i<15;i++)rest.tick(dt);
     assert(rest.currentClip==C::sleep);rest.updatePointerTarget({216,200});auto wake=rest.tick(dt);
     assert(wake.clip==C::wakeUp&&has(wake,CatSoundCue::wakeStretch));
-    printf("OK: 17 clips / %d poses, SDF, 50 ear projections, 100 paw anchors, motion, clicks, drag, volume, roll, sleep and wake\n",frames);
+    checkGait();checkGestures();checkLieDown();
+    printf("OK: 17 clips / %d poses, SDF, 50 ear projections, 100 paw anchors, gait, clicks, drag, volume, roll, shake, tease, pounce, lie down, sleep and wake\n",frames);
 }

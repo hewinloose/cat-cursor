@@ -19,7 +19,7 @@ namespace cat {
 class Panel {
 public:
     Panel(Settings& settings, std::function<void()> changed, std::function<void(CatClip)> play,
-          std::function<void(float)> sandboxVolume);
+          std::function<void(float)> sandboxVolume, std::function<void(CatSoundCue)> previewSound);
     ~Panel();
 
     Panel(const Panel&) = delete;

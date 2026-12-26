@@ -72,6 +72,8 @@ class Desktop {
         },[this](CatClip clip){play(clip);},[this](float level){
             if(paused)toggle();
             brain.handleVolumeChange(level,level<=.01f);
+        },[this](CatSoundCue cue){
+            audio.preview(cue,CatCoat(settings.coat),settings.audio,settings.volume/100.);
         });
         panel->show();
     }

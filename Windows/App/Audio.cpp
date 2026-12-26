@@ -657,11 +657,13 @@ struct Audio::Impl {
     ~Impl();
 
     void update(CatClip clip, const std::vector<CatSoundCue>& cues, CatCoat coat, bool enabled, double volume);
+    void preview(CatSoundCue cue, CatCoat coat, bool enabled, double volume);
     void stop();
     bool volumeChanged(float& volume, bool& muted);
     int loadedCount() const noexcept { return loadedCount_; }
 
 private:
+    void setMix(CatCoat coat, double volume);
     void loadAllAssets();
     bool ensureBackend(double now);
     void releaseBackend() noexcept;
@@ -1154,17 +1156,24 @@ void Audio::Impl::fadeOutAllLoops(bool immediate) noexcept {
 
 // ------------------------------ public controls ----------------------------
 
+void Audio::Impl::setMix(CatCoat coat, double volume) {
+    coat_ = coat;
+    masterVolume_ = std::isfinite(volume) ? static_cast<float>(std::clamp(volume, 0.0, 1.0)) : 0.0f;
+    if (backend_.ready && backend_.master) backend_.master->SetVolume(masterVolume_);
+}
+
+void Audio::Impl::preview(CatSoundCue cue, CatCoat coat, bool enabled, double volume) {
+    setMix(coat, volume);
+    if (enabled && masterVolume_ > 0.01f) processCue(cue, nowSeconds());
+}
+
 void Audio::Impl::update(CatClip clip, const std::vector<CatSoundCue>& cues, CatCoat coat, bool enabled, double volume) {
     const double now = nowSeconds();
     const double rawDt = lastTickTime_ > 0.0 ? (now - lastTickTime_) : (1.0 / 60.0);
     const double dt = std::clamp(rawDt, 1.0 / 240.0, 0.1);
     lastTickTime_ = now;
 
-    coat_ = coat;
-    double clampedVolume = 0.0;
-    if (!std::isnan(volume)) clampedVolume = std::clamp(volume, 0.0, 1.0);
-    masterVolume_ = static_cast<float>(clampedVolume);
-    if (backend_.ready && backend_.master) backend_.master->SetVolume(masterVolume_);
+    setMix(coat, volume);
 
     // Matches SoundEngine.syncState's inactive guard (enabled and volume > 0.01).
     if (!enabled || masterVolume_ <= 0.01f) {
@@ -1385,6 +1394,10 @@ Audio::~Audio() = default;
 
 void Audio::update(CatClip clip, const std::vector<CatSoundCue>& cues, CatCoat coat, bool enabled, double volume) {
     if (impl_) impl_->update(clip, cues, coat, enabled, volume);
+}
+
+void Audio::preview(CatSoundCue cue, CatCoat coat, bool enabled, double volume) {
+    if (impl_) impl_->preview(cue, coat, enabled, volume);
 }
 
 void Audio::stop() {

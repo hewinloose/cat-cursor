@@ -16,6 +16,7 @@ public:
     ~Audio();
 
     void update(CatClip clip, const std::vector<CatSoundCue>& cues, CatCoat coat, bool enabled, double volume /*0..1*/);
+    void preview(CatSoundCue cue, CatCoat coat, bool enabled, double volume);
     void stop();
     bool volumeChanged(float& volume, bool& muted);
     int loadedCount() const;
