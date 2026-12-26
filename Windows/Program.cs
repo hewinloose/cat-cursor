@@ -61,7 +61,7 @@ namespace CatCursor
         void Toggle()
         {
             paused=!paused; Caption();
-            if (paused) { frames.Stop(); cat.Hide(); dot.Hide(); sound.Stop(); }
+            if (paused) { frames.Stop(); cat.Hide(); dot.Hide(); sound.Stop(); volume.ResetBaseline(); }
             else { Reset(); frames.Start(); }
         }
         void Play(Clip clip) { if (paused) Toggle(); pet.Play(clip); }
@@ -69,7 +69,10 @@ namespace CatCursor
         {
             if (panel==null || panel.IsDisposed)
             {
-                panel=new ControlPanel(prefs,delegate { sound.Stop(); save.Stop(); save.Start(); dot.Hide(); },Play,icon);
+                panel=new ControlPanel(prefs,delegate {
+                    if (!prefs.ReactToVolume) volume.ResetBaseline();
+                    sound.Stop(); save.Stop(); save.Start(); dot.Hide();
+                },Play,icon);
                 panel.Show();
             }
             if (panel.WindowState==FormWindowState.Minimized) panel.WindowState=FormWindowState.Normal;
@@ -80,12 +83,14 @@ namespace CatCursor
             save.Stop();
             if (!prefs.Save()) tray.ShowBalloonTip(3500,"Cat Cursor","无法写入设置，本次修改仅在当前运行期间有效。",ToolTipIcon.Warning);
         }
+        [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+        [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flags);
         void Mouse(int buttons,int wheel)
         {
             if (paused) return;
             if ((buttons&2)!=0) pet.Release();
             Point p=Cursor.Position;
-            if (menu.Visible || (panel!=null && panel.Visible && panel.Bounds.Contains(p))) return;
+            if (menu.Visible || (panel!=null && panel.Visible && GetAncestor(WindowFromPoint(p),2)==panel.Handle)) return;
             if ((buttons&1)!=0) pet.Click(Clip.LeftPaw,p,scale);
             if ((buttons&4)!=0) pet.Click(Clip.RightPaw,p,scale);
             if ((buttons&16)!=0) pet.Click(Clip.BothPaws,p,scale);

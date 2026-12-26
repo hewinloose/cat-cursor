@@ -87,6 +87,7 @@ namespace CatCursor
         IVolume volume;
         double refresh;
         int previous=-1;
+        public void ResetBaseline() { previous=-1; }
         public bool Changed(double now)
         {
             if (volume==null && now<refresh) return false;

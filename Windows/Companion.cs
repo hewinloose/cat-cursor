@@ -20,6 +20,7 @@ namespace CatCursor
                 using (var input = File.OpenRead(FileName))
                 {
                     var p = (Preferences)new XmlSerializer(typeof(Preferences)).Deserialize(input);
+                    if (p == null) return new Preferences();
                     p.Coat = Math.Max(0, Math.Min(4, p.Coat));
                     p.Size = Math.Max(60, Math.Min(160, p.Size));
                     p.Dot = Math.Max(0, Math.Min(2, p.Dot));
