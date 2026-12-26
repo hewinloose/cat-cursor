@@ -60,6 +60,10 @@ struct DesktopDemo {
     }
     void apply(CatFrameSnapshot& frame, double dt) {
         if (!active()) return;
+        if (frame.clip == CatClip::spinAndFall) {
+            cancel();
+            return;
+        }
         const double seconds = duration(selected);
         frame.clip = selected;
         frame.progress = elapsed / seconds;

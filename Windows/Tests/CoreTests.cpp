@@ -38,6 +38,13 @@ static void checkDesktopInput(){
         assert(cat.tick(dt).clip==(allowDrag?C::drag:C::leftPaw));
         left.release(cat);assert(!cat.isDragging);
     }
+    CatStateMachine shake({320,350});DesktopDemo preview;preview.start(shake,C::idle);
+    CatFrameSnapshot visible;
+    for(int i=0;i<6;i++){
+        shake.updatePointerTarget({i%2?160.:480.,350});
+        visible=shake.tick(dt);preview.apply(visible,dt);
+    }
+    assert(!preview.active()&&visible.clip==C::spinAndFall&&has(visible,CatSoundCue::spinDizzy));
     for(C clip:{C::idle,C::walk,C::run,C::sit,C::loading,C::drag,C::sleep}){
         CatStateMachine brain;brain.config.idleSleepEnabled=false;
         DesktopDemo demo{};demo.start(brain,clip);
