@@ -54,7 +54,7 @@ Build-Coats $before
 | 1 | [Core/CatTypes.h](Core/CatTypes.h) · `CatCoat`、`coatCount` | 末尾追加 `sealPoint`，同时改为 `coatCount = int(CatCoat::sealPoint) + 1`。当前计数引用最后一个枚举，**不会自动追踪新末项** |
 | 2 | [Graphics/CatRenderer.cpp](Graphics/CatRenderer.cpp) · `palette()`，对照 [Canvas.h](Graphics/Canvas.h) 的 `Palette` | 追加 `fur, rim, eye, lid, pupil, spinLight, spinDark, stripe, mouth, sticker`。`spinLight/Dark` 用 0–255 的 `Vec3`，常规颜色用 `rgb(0xRRGGBB)`；不叠加原版虎斑时 `stripe` 留空 |
 | 3 | [Graphics/CoatPatterns.cpp](Graphics/CoatPatterns.cpp) · `Pattern` | 按下节处理头和耳、躯干、尾、腿。确认底色在图案创建失败时仍可辨识。仅纯色时显式选择纯色路径，不要靠换枚举顺序绕过花纹 |
-| 4 | [App/Panel.cpp](App/Panel.cpp) · `kCoatItems`、`kCoatSwatches` | 两表按同一编号追加中文名与色点。长度断言查不出顺序错误。右上角显示的是**下一款**，当前款看下拉框；确认长名称不被截断 |
+| 4 | [App/Panel.cpp](App/Panel.cpp) · `kCoatItems`、`kCoatSwatches` | 两表按同一编号追加中文名与色点。长度断言查不出顺序错误。右上角名称和色点取**当前款**，只有点击时才计算下一款 |
 | 5 | [App/Audio.cpp](App/Audio.cpp) · `coatRate()` | 明确新增 `case`；无变调需求用 `1.0f`。倍率只影响播放，不需要复制音频资源 |
 | 6 | [App/Settings.cpp](App/Settings.cpp) · `clampCoat()`，[App/Main.cpp](App/Main.cpp) · `showPanel()` 和桌面 `drawCat()` | 现有 INI 读写、XML 导入和切换都应沿用 `coatCount` 或同一个 `settings.coat`，通常不用改。不要写死新的最大编号 |
 | 7 | [Graphics/Bitmap.cpp](Graphics/Bitmap.cpp) · `exportCoats()`，[耳根检查](Tests/EarRootCheck.ps1)，[构建脚本](build.ps1) | 毛色表按 `coatCount` 自动增加列，**测试不会自动增加覆盖**。按第 4 节扩展；保留 `exportSheet()` 里原五色的固定回归样本 |
@@ -142,5 +142,6 @@ if ($LASTEXITCODE -ne 0) { throw 'Ear root check failed' }
 - [ ] 构建无新增警告；核心测试、耳根检查通过。`--verify-audio` 只解码不播放；构建遇到返回码 3 只警告，不代表全部音效解码成功。
 - [ ] `coats.png` 宽 `320 × coatCount`、高 `320 × 6`，各格非空且不触边。逐行看：正面待机 0°、行走 −53°、右爪 40°、背面待机 145°、蜷睡 −70°、翻滚 35°。新增列能辨认，旧列没有意外变化。
 - [ ] 用动作检视连续转一圈，重点停在 −120°、−65°、−30°、0°、25°、65°、142°。放大看双耳根、耳尖、后脑、脖子、尾尖；小尺寸看脸和眼睛。检查闭眼、抬爪、睡眠、翻滚和快速转身时是否有穿色、漂移、闪烁或锯齿。
-- [ ] 桌面按 60%、100%、160% 检查，设置预览、精灵表与桌面一致。下拉框选新款、快捷按钮末项回到黑猫；重启仍是上次选项，旧编号不变。若已有实例，先用独立目录做离线导出；未经同意不结束用户进程，不用第二个实例冒充独立测试。
+- [ ] 在精灵表中用下拉框逐款选择，再点击右上角按钮循环一轮（含末项回到黑猫）。每次核对实际画出的名称、色点和图片与下拉框一致，长名称不截断。只检查保存值会漏掉页头错位。
+- [ ] 桌面按 60%、100%、160% 检查，设置预览、精灵表与桌面一致。重启仍是上次选项，旧编号不变。若已有实例，先用独立目录做离线导出；未经同意不结束用户进程，不用第二个实例冒充独立测试。
 - [ ] 交付时附新款正面、侧面、背面和一个动作，记录测试结果及未测项。构建不会替你检查动态花纹、设置持久化或实际桌面效果。

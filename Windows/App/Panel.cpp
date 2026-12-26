@@ -1316,10 +1316,10 @@ struct Panel::Impl {
         const bool hover = hover_ == HitCoatToggle;
         fillRound(coatToggle_, 16, hover ? bWhite_ : bPaper_);
         strokeRound(coatToggle_, 16, hover ? bAmber_ : bLine_, 1.0f);
-        const int next = (settings_.coat + 1) % coatCount;
-        bSwatch_->SetColor(D2D1::ColorF(kCoatSwatches[next]));
+        const int current = settings_.coat;
+        bSwatch_->SetColor(D2D1::ColorF(kCoatSwatches[current]));
         fillCircle(coatToggle_.x + 18, coatToggle_.y + 16, 4.5f, bSwatch_);
-        std::wstring_view label = kCoatItems[next];
+        std::wstring_view label = kCoatItems[current];
         drawText(label, fPillBold_, R{coatToggle_.x + 27, coatToggle_.y, coatToggle_.w - 34, coatToggle_.h}, bInk_, DWRITE_TEXT_ALIGNMENT_LEADING);
     }
 
