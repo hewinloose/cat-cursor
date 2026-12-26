@@ -30,6 +30,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Windows\build.ps1
 .\build\windows\CatCursor.exe --verify-audio
 ```
 
+## 新增猫咪花纹
+
+开发前先读 [花纹开发指南](COAT_GUIDE.md)：包含设计卡、逐文件接入顺序、新毛色示例、耳根缺口前后对比和提交前验收清单。仅新增毛色时复用现有骨架与轮廓。
+
 ## 代码结构与还原范围
 
 - `Core/`：按 Swift 原版移植的 C++20 姿态、两段式 IK、12 节尾巴、耳朵截面、17 个动作和鼠标交互状态机。逻辑坐标 Y 向上，俯角 22°，每单位默认 46 个逻辑像素。
