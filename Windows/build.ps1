@@ -11,11 +11,13 @@ if ($Version -notmatch '^(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){2}$' -or
 }
 $fileVersion = "${Version}.0"
 $root = Split-Path $PSScriptRoot -Parent
-$compiler = (Get-Command 'g++.exe' -CommandType Application).Source
-$windres = Join-Path (Split-Path $compiler) 'windres.exe'
-if ((& $compiler -dumpmachine) -ne 'x86_64-w64-mingw32' -or !(Test-Path $windres)) {
-    throw 'Use the x64 MinGW-w64 toolchain with windres.'
+$compiler = $null
+foreach ($candidate in Get-Command 'g++.exe' -CommandType Application -All) {
+    try { if ((& $candidate.Source -dumpmachine) -eq 'x86_64-w64-mingw32') { $compiler = $candidate.Source; break } } catch {}
 }
+if (-not $compiler) { throw 'Use the x64 MinGW-w64 toolchain.' }
+$windres = Join-Path (Split-Path $compiler) 'windres.exe'
+if (!(Test-Path $windres)) { throw 'Use the x64 MinGW-w64 toolchain with windres.' }
 $out = (New-Item -ItemType Directory -Force -Path $OutputDirectory).FullName
 $work = (New-Item -ItemType Directory -Path (Join-Path $out ([guid]::NewGuid().ToString('N')))).FullName
 $flags = @('-std=c++20','-O2','-Wall','-Wextra','-DUNICODE','-D_UNICODE','-DNOMINMAX','-DWIN32_LEAN_AND_MEAN','-D_WIN32_WINNT=0x0A00',('-I"' + $work + '"'))
