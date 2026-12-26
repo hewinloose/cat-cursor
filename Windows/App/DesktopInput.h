@@ -7,9 +7,8 @@ struct LeftButtonInput {
     bool down = false;
     bool canDrag = false;
     void press(CatStateMachine& brain, Point p, bool allowDrag) {
-        down = brain.currentClip != CatClip::spinAndFall;
+        down = brain.handleLeftClick(p);
         canDrag = down && allowDrag;
-        brain.handleLeftClick(p);
     }
     void move(CatStateMachine& brain, Point p) {
         if (canDrag) brain.handleLeftDrag(p);

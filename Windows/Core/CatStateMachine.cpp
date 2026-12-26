@@ -12,6 +12,14 @@ inline double clampRange(double v, double lo, double hi) {
     return std::min(hi, std::max(lo, v));
 }
 
+constexpr bool isPawStrike(CatClip clip) {
+    return clip == CatClip::leftPaw || clip == CatClip::rightPaw || clip == CatClip::bothPaws;
+}
+
+constexpr bool isPlantedAction(CatClip clip) {
+    return clip == CatClip::spinAndFall || clip == CatClip::purrAndTurn || clip == CatClip::stretch;
+}
+
 // Desktop strikes finish sooner than the inspector's full sprite timeline.
 inline double strikeDuration(CatClip clip) {
     return clip == CatClip::bothPaws ? 0.45 : 0.36;
@@ -122,22 +130,23 @@ void CatStateMachine::rebaseScreen(Point anchor, double oldToNewScale) {
     motionSamples.clear();
 }
 
-void CatStateMachine::handleLeftClick(Point point) {
+bool CatStateMachine::handleLeftClick(Point point) {
     pointerPosition = point;
-    handleLeftClick();
+    return handleLeftClick();
 }
 
-void CatStateMachine::handleLeftClick() {
-    if (oneShotIs(CatClip::spinAndFall)) return;
+bool CatStateMachine::handleLeftClick() {
+    if (blocksInteraction()) return false;
     isLeftMouseDown = true;
     leftDownPointer = pointerPosition;
     isDragging = false;
     triggerClickAction(CatClip::leftPaw, 0.72f);
+    return true;
 }
 
 void CatStateMachine::handleLeftDrag(Point point) {
     pointerPosition = point;
-    if (oneShotIs(CatClip::spinAndFall)) return;
+    if (blocksInteraction()) return;
     idleDuration = 0;
     isDrowsySitting = false;
     isFascinatedTracking = false;
@@ -180,13 +189,13 @@ void CatStateMachine::handleMiddleClick() {
 }
 
 void CatStateMachine::handleScroll(double deltaX, double deltaY, bool isPrecise, bool isMomentum) {
-    if (!config.reactToScroll || oneShotIs(CatClip::spinAndFall)) return;
+    if (!config.reactToScroll || blocksInteraction()) return;
     if (isDragging || oneShotIs(CatClip::meow)) return;
     const double primary = std::abs(deltaY) >= std::abs(deltaX) ? deltaY : deltaX;
     const double mag = std::abs(primary);
     if (!(mag > (isPrecise ? 0.45 : 0.08))) return;
     if (pendingClick) return;
-    if (oneShotIs(CatClip::leftPaw) || oneShotIs(CatClip::rightPaw) || oneShotIs(CatClip::bothPaws)) {
+    if (activeOneShot && isPawStrike(*activeOneShot)) {
         // Ignore accidental early wheel taps; accept only the last input near release.
         if (!isMomentum && clipTime >= duration(currentClip) * 0.58) {
             afterStrikeScroll = primary > 0 ? 1 : -1;
@@ -208,7 +217,7 @@ void CatStateMachine::handleScroll(double deltaX, double deltaY, bool isPrecise,
         }
     }
 
-    startRoll(primary > 0 ? 1.0 : -1.0);
+    startRoll(primary > 0 ? 1 : -1);
 
     if (scrollSoundCooldown <= 0 && !isMomentum) {
         pendingCues.push_back(cue(CatSoundCue::rollWhoosh));
@@ -217,7 +226,7 @@ void CatStateMachine::handleScroll(double deltaX, double deltaY, bool isPrecise,
 }
 
 void CatStateMachine::handleVolumeChange(float volume, bool muted) {
-    if (!config.reactToVolume || oneShotIs(CatClip::spinAndFall)) return;
+    if (!config.reactToVolume || blocksInteraction()) return;
     idleDuration = 0;
     isDrowsySitting = false;
     isFascinatedTracking = false;
@@ -281,7 +290,7 @@ void CatStateMachine::triggerManualClip(CatClip clip) {
         pendingCues.push_back(cue(CatSoundCue::wakeStretch));
         break;
     case CatClip::roll:
-        startRoll(1.0);
+        startRoll(1);
         pendingCues.push_back(cue(CatSoundCue::rollWhoosh));
         break;
     case CatClip::lieDown:
@@ -355,13 +364,14 @@ CatFrameSnapshot CatStateMachine::tickYarn(double dt) {
 
 CatFrameSnapshot CatStateMachine::tick(double rawDt) {
     const double dt = std::min(std::max(rawDt, 1.0 / 240.0), 0.05);
+    // Timers advance in every active mode, including yarn play.
     clock += dt;
-    if (yarnTarget) return tickYarn(dt);
     shakeCooldown = std::max(0.0, shakeCooldown - dt);
     volumeMeowCooldown = std::max(0.0, volumeMeowCooldown - dt);
     scrollSoundCooldown = std::max(0.0, scrollSoundCooldown - dt);
     runMomentumHold = std::max(0.0, runMomentumHold - dt);
     standUpAnticTimer = std::max(0.0, standUpAnticTimer - dt);
+    if (yarnTarget) return tickYarn(dt);
 
     // 1. Measure RAW pointer displacement & velocity
     const double rawDx = pointerPosition.x - previousPointerPosition.x;
@@ -387,7 +397,7 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
     if (smoothedPointerSpeed < 2.0) smoothedPointerSpeed = 0;
 
     // 2. Oscillation / teasing / shake detection on raw pointer history
-    if (!isDragging && !pendingClick && !oneShotIs(CatClip::spinAndFall) && !oneShotIs(CatClip::purrAndTurn) &&
+    if (!isDragging && !pendingClick && !blocksInteraction() && !oneShotIs(CatClip::purrAndTurn) &&
         !suppressedBySleepDeadzone && rollStage == RollStage::inactive) {
         recordMotionSample(pointerPosition, rawPointerSpeed);
         analyzeOscillationAndShake(dt, rawPointerSpeed);
@@ -474,11 +484,10 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
     const double prevYaw = yaw;
     const GroundCoord prevGround = prevGroundPos ? *prevGroundPos : screenPosToGroundRig(position);
     const double scaleFactor = pixelsPerUnit / 34.0;
-    const bool activeClickPin = isDragging || oneShotIs(CatClip::leftPaw) || oneShotIs(CatClip::rightPaw) || oneShotIs(CatClip::bothPaws);
+    const bool activeClickPin = isDragging || (activeOneShot && isPawStrike(*activeOneShot));
     bool useCriticallyDampedYaw = false;
 
-    if (oneShotIs(CatClip::spinAndFall) || oneShotIs(CatClip::purrAndTurn) ||
-        oneShotIs(CatClip::stretch) || suppressedBySitDeadzone) {
+    if ((activeOneShot && isPlantedAction(*activeOneShot)) || suppressedBySitDeadzone) {
         // Keep the desktop anchor fixed; the clip supplies its own motion.
         targetPosition = position;
         targetYaw = yaw;
@@ -746,16 +755,11 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
     case CatClip::run:
         playbackRate = clampRange(std::max(smoothedPointerSpeed, currentChaseSpeed) / 520.0, 1.10, 2.15);
         break;
-    case CatClip::leftPaw:
-    case CatClip::rightPaw:
-    case CatClip::bothPaws:
-        playbackRate = duration(currentClip) / strikeDuration(currentClip);
-        break;
     case CatClip::drag:
         playbackRate = rawStepDist > 0.35 ? clampRange(dragSpeed / 260.0, 0.75, 2.0) : 0.18;
         break;
     default:
-        playbackRate = 1.0;
+        playbackRate = isPawStrike(currentClip) ? duration(currentClip) / strikeDuration(currentClip) : 1.0;
         break;
     }
 
@@ -901,7 +905,7 @@ Point CatStateMachine::effectiveOrbitCenter(Point pointer) const {
 }
 
 void CatStateMachine::triggerClickAction(CatClip clip, float intensity) {
-    if (oneShotIs(CatClip::spinAndFall)) return;
+    if (blocksInteraction()) return;
     idleDuration = 0;
     isDrowsySitting = false;
     isFascinatedTracking = false;
@@ -925,18 +929,22 @@ void CatStateMachine::triggerClickAction(CatClip clip, float intensity) {
     }
 }
 
-void CatStateMachine::startRoll(double direction) {
-    constexpr double turn = 2.0 * pi;
-    // At 24 rad/s, allow a 200 ms gap between packets. A window shorter
-    // than one turn prevents a burst from queuing multiple future turns.
-    // A reversal aims for the upright position in the new direction.
-    const double remaining = direction * (rollTarget - rollAngle);
-    if (rollStage != RollStage::rolling || remaining <= 0) {
-        rollTarget = direction * turn * (std::floor(direction * rollAngle / turn) + 1.0);
-    } else if (remaining < 5.0) {
-        rollTarget += direction * turn;
+void CatStateMachine::startRoll(int direction) {
+    if (rollStage != RollStage::rolling) {
+        // At rest or during landing we already know the exact completed turn.
+        rollTargetTurn += direction;
+        rollAngularVelocity = direction * 6.8;
+    } else {
+        const double remaining = direction * (rollTargetTurn * tau - rollAngle);
+        if (remaining <= 0) {
+            // Reversing: skip any queued landing and aim just beyond the current angle.
+            do { rollTargetTurn += direction; }
+            while (direction * (rollTargetTurn * tau - rollAngle) <= 0);
+        } else if (remaining < 5.0) {
+            // Under one turn: coalesce bursts but bridge a 200 ms gap at 24 rad/s.
+            rollTargetTurn += direction;
+        }
     }
-    if (rollStage != RollStage::rolling) rollAngularVelocity = direction * 6.8;
     rollStage = RollStage::rolling;
     rollLandingBounce = 0.0;
     activeOneShot.reset();
@@ -955,16 +963,17 @@ void CatStateMachine::advanceScrollRoll(double dt) {
     // Limit speed by the remaining braking distance. Integrate in small steps so
     // a low frame rate or a direction change cannot overshoot the landing.
     constexpr double acceleration = 260.0, maxSpeed = 24.0;
+    const double targetAngle = rollTargetTurn * tau;
     while (dt > 0.0) {
         const double step = std::min(dt, 1.0 / 240.0);
         dt -= step;
-        const double remaining = rollTarget - rollAngle;
+        const double remaining = targetAngle - rollAngle;
         const double speed = std::min(maxSpeed, std::sqrt(2 * acceleration * std::abs(remaining)));
         const double change = std::copysign(speed, remaining) - rollAngularVelocity;
         rollAngularVelocity += clampRange(change, -acceleration * step, acceleration * step);
         const double rotation = rollAngularVelocity * step;
         if (std::abs(remaining) < 1e-6 || (remaining * rotation > 0 && std::abs(rotation) >= std::abs(remaining))) {
-            rollAngle = rollTarget;
+            rollAngle = targetAngle;
             rollAngularVelocity = 0;
             rollStage = RollStage::uncurling;
             break;
@@ -1031,13 +1040,13 @@ void CatStateMachine::stopRollImmediately() {
     rollAngle = 0;
     rollAngularVelocity = 0;
     rollLandingBounce = 0;
-    rollTarget = 0;
+    rollTargetTurn = 0;
 }
 
 void CatStateMachine::triggerOneShot(CatClip clip, bool interruptible, double blendDuration, double initialClipTime) {
     if (!interruptible && activeOneShot) return;
     if (clip == CatClip::purrAndTurn || clip == CatClip::stretch) restAnchorPointer = pointerPosition;
-    if (clip == CatClip::spinAndFall || clip == CatClip::purrAndTurn || clip == CatClip::stretch) {
+    if (isPlantedAction(clip)) {
         isPouncing = false;
         motionSamples.clear();
         perchState = PerchState{PerchKind::none, 0.0};

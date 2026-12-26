@@ -95,10 +95,9 @@ public:
     // Rebase stored desktop coordinates when crossing a per-monitor DPI boundary.
     void rebaseScreen(Point anchor, double oldToNewScale);
 
-    /// Swift: `handleLeftClick(at point: CGPoint? = nil)`.
-    void handleLeftClick(Point point);
-    /// Swift's `nil` default: clicks at the current pointer position.
-    void handleLeftClick();
+    // Only an accepted press may start a desktop drag.
+    bool handleLeftClick(Point point);
+    bool handleLeftClick();
     void handleLeftDrag(Point point);
     void handleLeftUp();
     void handleRightClick();
@@ -237,7 +236,7 @@ private:
     // Each roll aims for a complete turn, then opens out on landing.
     RollStage rollStage = RollStage::inactive;
     double rollLandingBounce = 0.0;
-    double rollTarget = 0.0;
+    int rollTargetTurn = 0; // Signed index of the upright landing, not a rounded angle.
     double scrollSoundCooldown = 0.0;
 
     // Oscillation / shake detection state
@@ -249,13 +248,14 @@ private:
     // MARK: - Private helpers
 
     bool oneShotIs(CatClip c) const { return activeOneShot.has_value() && *activeOneShot == c; }
+    bool blocksInteraction() const { return oneShotIs(CatClip::spinAndFall); }
     bool perchIs(PerchKind k) const { return perchState.kind == k; }
 
     Point effectiveOrbitCenter(Point pointer) const;
     CatFrameSnapshot tickYarn(double dt);
     CatPose blendPose(const CatPose& pose, double dt);
     void triggerClickAction(CatClip clip, float intensity);
-    void startRoll(double direction);
+    void startRoll(int direction);
     void advanceScrollRoll(double dt);
     void selectLocomotionOrIdleClip(bool isMoving);
     void enterLieDown(bool fromSitting, double drowsyFactor);

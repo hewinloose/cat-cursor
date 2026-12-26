@@ -91,6 +91,38 @@ static void checkYarnChase(){
     for(int i=0;i<120;i++)f=cat.tick(dt);
     assert(f.position.x>500&&f.clip!=C::spinAndFall);
 }
+static CatFrameSnapshot shakePointer(CatStateMachine& cat,DesktopDemo* demo=nullptr){
+    CatFrameSnapshot frame;
+    for(int i=0;i<6;i++){
+        cat.updatePointerTarget({i%2?160.:480.,350});
+        frame=cat.tick(dt);
+        if(demo)demo->apply(frame,dt);
+    }
+    return frame;
+}
+static void checkYarnCooldowns(){
+    // Switching modes must neither clear a fresh cooldown nor freeze an old one.
+    for(int frames:{6,600}){
+        CatStateMachine volume,wheel,shake({320,350});
+        volume.handleVolumeChange(.4f,false);
+        wheel.handleScroll(0,1);
+        assert(has(volume.tick(dt),CatSoundCue::meow));
+        assert(has(wheel.tick(dt),CatSoundCue::rollWhoosh));
+        assert(has(shakePointer(shake),CatSoundCue::spinDizzy));
+        for(auto cat:{&volume,&wheel,&shake}){
+            cat->setYarnTarget(Point{300,150});
+            for(int i=0;i<frames;++i)cat->tick(dt);
+            cat->setYarnTarget(std::nullopt);
+        }
+        volume.handleVolumeChange(.8f,false);
+        wheel.handleScroll(0,1);
+        const auto voice=volume.tick(dt),roll=wheel.tick(dt),spin=shakePointer(shake);
+        const bool ready=frames==600;
+        assert((voice.clip==C::meow)==ready&&has(voice,CatSoundCue::meow)==ready);
+        assert(roll.clip==C::roll&&has(roll,CatSoundCue::rollWhoosh)==ready);
+        assert((spin.clip==C::spinAndFall)==ready&&has(spin,CatSoundCue::spinDizzy)==ready);
+    }
+}
 static void checkDesktopInput(){
     CatStateMachine crossing({100,100});
     crossing.position={0,140};
@@ -138,11 +170,7 @@ static void checkDesktopInput(){
     assert(slider.update(1.f));
     assert(!slider.update(.95f)&&slider.update(.949f));
     CatStateMachine shake({320,350});DesktopDemo preview;preview.start(shake,C::idle);
-    CatFrameSnapshot visible;
-    for(int i=0;i<6;i++){
-        shake.updatePointerTarget({i%2?160.:480.,350});
-        visible=shake.tick(dt);preview.apply(visible,dt);
-    }
+    const auto visible=shakePointer(shake,&preview);
     assert(!preview.active()&&visible.clip==C::spinAndFall&&has(visible,CatSoundCue::spinDizzy));
     for(C clip:{C::idle,C::walk,C::run,C::sit,C::loading,C::drag,C::sleep}){
         CatStateMachine brain;brain.config.idleSleepEnabled=false;
@@ -156,6 +184,20 @@ static void checkDesktopInput(){
     }
 }
 static void checkWheelTurns(){
+    // A fresh detent during landing must always advance a full turn.
+    for(int hz:{30,60,120})for(int direction:{-1,1}){
+        CatStateMachine cat;
+        for(int turn=0;turn<32;++turn){
+            const double start=cat.rollAngle;
+            cat.handleScroll(0,direction);
+            for(int frame=0;frame<hz;++frame){
+                const auto f=cat.tick(1./hz);
+                assert(f.clip==C::roll);
+                if(cat.rollAngularVelocity==0)break;
+            }
+            assert(cat.rollAngularVelocity==0&&near(direction*(cat.rollAngle-start),2*pi));
+        }
+    }
     for(int hz:{30,60,120})for(int delta:{120,-120,1,-1,2,-5,60,-119}){
         WheelInput wheel;CatStateMachine cat;
         wheel.apply(cat,delta,delta==60);
@@ -293,9 +335,7 @@ static void checkDizzyRecovery(){
         CatStateMachine cat({320,350},{},CursorFollowMode::onPointer,46);
         DesktopDemo demo;
         if(manual)demo.start(cat,C::spinAndFall);
-        else for(int i=0;i<6;i++){
-            cat.updatePointerTarget({i%2?160.:480.,350});cat.tick(dt);
-        }
+        else shakePointer(cat);
         assert(cat.currentClip==C::spinAndFall);
         const Point start=cat.position;
         const double facing=cat.yaw;
@@ -432,6 +472,7 @@ int main(){
     assert(wake.clip==C::wakeUp&&has(wake,CatSoundCue::wakeStretch));
     checkGait();checkGestures();checkLieDown();checkDesktopInput();
     checkYarnChase();
+    checkYarnCooldowns();
     checkYarnPaws();
     checkWheelTurns();checkPawPriority();checkShakeThresholds();
     checkPlantedActions();
