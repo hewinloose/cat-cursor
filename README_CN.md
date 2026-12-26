@@ -12,30 +12,11 @@
   <a href="macOS/">macOS 源码</a>
   &nbsp;&middot;&nbsp;
   <a href="Windows/README.md">Windows 使用与构建</a>
+  &nbsp;&middot;&nbsp;
+  <a href="https://github.com/hewinloose/cat-cursor/releases">版本发布</a>
 </p>
 
-<p>
-  <a href="https://github.com/wxwxOk/cat-cursor/releases/latest">
-    <img src="https://img.shields.io/github/v/release/wxwxOk/cat-cursor?style=flat-square&color=E9B53A&label=Release" alt="最新版本" />
-  </a>
-  <img src="https://img.shields.io/badge/macOS-14%2B%20(Universal)-050505?style=flat-square&logo=apple&logoColor=E9B53A" alt="macOS 14+ 通用版" />
-  <img src="https://img.shields.io/badge/Swift-6.0-050505?style=flat-square&logo=swift&logoColor=E9B53A" alt="Swift 6" />
-  <img src="https://img.shields.io/badge/第三方依赖-0-050505?style=flat-square" alt="零依赖" />
-  <img src="https://img.shields.io/badge/程序化动画-17%20段-050505?style=flat-square" alt="17 段动画" />
-  <img src="https://img.shields.io/badge/License-MIT-050505?style=flat-square" alt="MIT License" />
-</p>
-
-<br />
-
-<img src="docs/media/hero-demo.gif" alt="Cat Cursor for macOS 桌面交互实机演示" width="880" />
-
-<br />
-
-<p>
-  <a href="https://github.com/wxwxOk/cat-cursor/releases/latest">
-    <img src="https://img.shields.io/badge/DOWNLOAD-macOS%20通用安装包%20(.dmg%20%2F%20.zip)-E9B53A?style=for-the-badge&logo=apple&logoColor=050505" alt="下载 Cat Cursor macOS 安装包" />
-  </a>
-</p>
+<img src="docs/media/windows-motion.gif" alt="Windows 版动作演示：布偶猫走路、三花猫呼噜转身、金渐层猫翻滚、黑色虎斑猫睡觉" width="960" />
 
 </div>
 
@@ -50,9 +31,31 @@
 | [Windows 10/11 x64](Windows/README.md) | `powershell -NoProfile -ExecutionPolicy Bypass -File .\Windows\build.ps1` | `build\windows\CatCursor.exe` |
 | [macOS 14+](macOS/) | `./macOS/scripts/build-app.sh` | `build/CatCursor.app` |
 
-Windows 版在原有五款毛色之外新增布偶猫、三花猫、金渐层猫、银渐层猫、暹罗猫、阿比猫和黑色虎斑猫，共 12 款。macOS 版保留原有五款。
+## 🧶 桌面毛线球（Windows 专属）
 
-下方的功能演示、快捷键、安装包和开发说明针对 macOS 版。
+想让猫咪陪着你，又不想它一直追着鼠标？按 **`Alt+M`**，或右键点击托盘图标，选择 **「玩毛线球」**。第一次开启时，猫咪会跑到鼠标所在屏幕的右下角，坐下来自己玩。
+
+![三花猫换爪拨动毛线球，球被拖走后追过去，坐下继续玩](docs/media/windows-yarn.gif)
+
+- **换爪拨球**：猫咪用同一只前爪轻拨两下，收爪看着球慢慢滚动，约两秒后换另一只爪。
+- **拖球逗猫**：按住鼠标左键把球拖到别处，猫咪会追过去。松手后它会记住新位置，重启后再开启也会回到那里。
+- **互不打扰**：只要不拖动毛线球，日常移动、点击和滚动鼠标都不会打断猫咪。`Ctrl+Alt+P` 仍可暂停或恢复。
+
+再按一次 `Alt+M`，或在托盘菜单中选择 **「回到鼠标」**，即可恢复跟随。要更换默认快捷键，请在设置中找到 **「玩毛线球快捷键」**，选好组合键后点击 **「应用」**。
+
+## 毛色与动作预览
+
+本页图片均由本仓库的 Windows 版渲染器生成。两端都有黑猫、橘猫、礼服猫、雪白猫和虎斑猫。Windows 版还提供布偶猫、三花猫、金渐层猫、银渐层猫、暹罗猫、阿比猫和黑色虎斑猫，共 12 款。
+
+![Windows 版 12 款毛色的正面与侧面花纹对照](docs/media/windows-coats.png)
+
+打开 Windows 托盘设置，可以逐帧查看下图中的 17 个动作。右下角是开启骨架显示后的效果。详见 [Windows 操作指南](Windows/README.md)。
+
+![17 个猫咪动作及骨架视图，从待机、走跑到拍爪、翻滚和睡觉](docs/media/windows-clips.png)
+
+---
+
+以下功能、快捷键和开发说明针对 macOS 版。
 
 ## macOS 核心特性
 
@@ -65,12 +68,6 @@ Windows 版在原有五款毛色之外新增布偶猫、三花猫、金渐层猫
 ---
 
 ## 实时桌面互动反馈
-
-<div align="center">
-  <img src="docs/media/interactions.gif" alt="桌面互动合集：拍爪点击、蹭猫呼噜与转晕倒地、滚轮翻滚与音量喵叫、闲置打盹与伸懒腰" width="840" />
-</div>
-
-<br />
 
 | 输入 / 系统事件 | 猫咪实时行为 | 视觉特效与音效 |
 | :--- | :--- | :--- |
@@ -86,12 +83,6 @@ Windows 版在原有五款毛色之外新增布偶猫、三花猫、金渐层猫
 
 ## 五款毛色与个性化外观
 
-<div align="center">
-  <img src="docs/media/coats-showcase.gif" alt="五款猫咪毛色展示：Black、Orange、Tuxedo、Snow、Tabby" width="840" />
-</div>
-
-<br />
-
 - **五种毛色**：`Black`（琥珀圆环眼黑猫）、`Orange`（暖橘条纹猫）、`Tuxedo`（暗夜礼服猫）、`Snow`（冰蓝眼雪白猫）以及 `Tabby`（银灰虎斑猫）。
 - **尺寸与追随模式**：支持 `60%–160%` 自由缩放、提供 `On cursor`（前爪精准对齐点击热点）与 `Companion`（偏置伴随）两种模式，以及独立零延迟目标点样式（`Off` / 经典黑白 `Dot` / 发光红点 `Laser`）。
 - **分毛色音调引擎**：`AVAudioEngine` 根据不同毛色自动应用变速变调倍率（`Black 1.06x`、`Orange 0.88x`、`Tuxedo 1.04x`、`Snow 1.08x`、`Tabby 0.96x`），并配合自然音高抖动与指数平滑循环淡入淡出。
@@ -99,12 +90,6 @@ Windows 版在原有五款毛色之外新增布偶猫、三花猫、金渐层猫
 ---
 
 ## 底层原理：3D 关节骨骼与 SDF 渲染管线
-
-<div align="center">
-  <img src="docs/media/mechanism-rig.gif" alt="360度同步转盘：左侧 9 部件 SDF 贴纸渲染与右侧五色 3D 骨骼可视化对比" width="840" />
-</div>
-
-<br />
 
 与传统桌面宠物直接播放位图序列不同，`CatCursorCore` 完全基于纯 Swift 与 `CoreGraphics` 实时计算每一帧：
 
@@ -114,21 +99,7 @@ Windows 版在原有五款毛色之外新增布偶猫、三花猫、金渐层猫
 
 ---
 
-## 全部 17 段程序化动画一览
-
-<div align="center">
-  <img src="docs/media/all-clips-gallery.gif" alt="全部 17 段程序化猫咪动画实时同屏展示" width="840" />
-</div>
-
----
-
 ## 原生菜单栏与机制检视器
-
-<div align="center">
-  <img src="docs/media/app-ui.png" alt="Cat Cursor 原生 macOS 菜单栏面板与机制精灵检视器窗口" width="880" />
-</div>
-
-<br />
 
 - **菜单栏控制面板**：一键暂停/恢复（`⌘⌥P`）、切换毛色、调节大小（`60%–160%`）、选择 `On cursor` / `Companion` 与目标点样式（`Off` / `Dot` / `Laser`）、调节音量与单项反应开关，并可直接点击触发 `Meow`、`Purr`、`Spin`、`Stretch`、`Roll`、`Sleep` 演示动作。
 - **Mechanism & Sprites 检视器**（原生三标签窗口）：
@@ -140,12 +111,12 @@ Windows 版在原有五款毛色之外新增布偶猫、三花猫、金渐层猫
 
 ## 下载安装与源码构建
 
-### 直接下载安装包（推荐）
+### 安装 macOS 版
 
-前往 [GitHub Releases](https://github.com/wxwxOk/cat-cursor/releases/latest) 下载最新的 macOS 通用版（同时原生支持 Apple Silicon 与 Intel，要求 macOS 14+）：
+在[本仓库的发布页](https://github.com/hewinloose/cat-cursor/releases)查看可用安装包。如果当前版本没有提供 macOS 安装包，请按下方步骤从源码构建。
 
-1. 下载 **`CatCursor-v1.0.0-macos-universal.dmg`**（或 `.zip` 压缩包）。
-2. 打开 DMG 并将 **`CatCursor.app`** 拖入 **`Applications`** 应用程序目录。
+1. 下载对应的 `.dmg` 或 `.zip` 文件。
+2. 打开磁盘映像或解压后，将 **`CatCursor.app`** 拖入 **`Applications`** 应用程序目录。
 3. 由于安装包采用本地自签名（未使用付费 Apple Developer 证书公证），如首次打开遇到系统“已损坏 / 无法验证开发者”提示，在终端执行一次以下命令解除隔离标记即可：
 
 ```bash
@@ -227,6 +198,15 @@ cat-cursor/
 
 ## 致谢与许可
 
-项目灵感来源于极具巧思的网页作品 **Cat cursor**（`cat-cursor-xi.vercel.app`），本项目使用纯 Swift 从零重构为原生 macOS 桌面应用。
+感谢 [wxwxOk](https://github.com/wxwxOk/) 开源 [Cat Cursor](https://github.com/wxwxOk/cat-cursor)。本项目基于其 macOS 版本开发，并新增了独立的 Windows 实现。
 
-基于 [MIT License](LICENSE) 开源发布。
+- Cat Cursor 官网：[https://www.catcursor.space/](https://www.catcursor.space/)
+- 灵感来源：网页作品 [Cat cursor](https://cat-cursor-xi.vercel.app/)
+
+本项目采用 [MIT 许可证](LICENSE)。
+
+## 友链
+
+### 社区
+
+本开源项目已链接并认可 [LINUX DO 社区](https://linux.do/)。

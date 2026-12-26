@@ -12,30 +12,11 @@
   <a href="macOS/">macOS source</a>
   &nbsp;&middot;&nbsp;
   <a href="Windows/README.md">Windows guide</a>
+  &nbsp;&middot;&nbsp;
+  <a href="https://github.com/hewinloose/cat-cursor/releases">Releases</a>
 </p>
 
-<p>
-  <a href="https://github.com/wxwxOk/cat-cursor/releases/latest">
-    <img src="https://img.shields.io/github/v/release/wxwxOk/cat-cursor?style=flat-square&color=E9B53A&label=Release" alt="Latest Release" />
-  </a>
-  <img src="https://img.shields.io/badge/macOS-14%2B%20(Universal)-050505?style=flat-square&logo=apple&logoColor=E9B53A" alt="macOS 14+ Universal" />
-  <img src="https://img.shields.io/badge/Swift-6.0-050505?style=flat-square&logo=swift&logoColor=E9B53A" alt="Swift 6" />
-  <img src="https://img.shields.io/badge/Dependencies-Zero-050505?style=flat-square" alt="Zero Dependencies" />
-  <img src="https://img.shields.io/badge/Animations-17%20Procedural%20Clips-050505?style=flat-square" alt="17 Animations" />
-  <img src="https://img.shields.io/badge/License-MIT-050505?style=flat-square" alt="MIT License" />
-</p>
-
-<br />
-
-<img src="docs/media/hero-demo.gif" alt="Cat Cursor for macOS live desktop companion demo" width="880" />
-
-<br />
-
-<p>
-  <a href="https://github.com/wxwxOk/cat-cursor/releases/latest">
-    <img src="https://img.shields.io/badge/DOWNLOAD-macOS%20Universal%20(.dmg%20%2F%20.zip)-E9B53A?style=for-the-badge&logo=apple&logoColor=050505" alt="Download Cat Cursor for macOS" />
-  </a>
-</p>
+<img src="docs/media/windows-motion.gif" alt="Windows animation preview: a Ragdoll walking, a Calico purring, a Golden Shaded cat rolling and a Black Tabby sleeping" width="960" />
 
 </div>
 
@@ -50,9 +31,31 @@ Run these commands from the repository root. Both apps use the 14 recordings in 
 | [Windows 10/11 x64](Windows/README.md) | `powershell -NoProfile -ExecutionPolicy Bypass -File .\Windows\build.ps1` | `build\windows\CatCursor.exe` |
 | [macOS 14+](macOS/) | `./macOS/scripts/build-app.sh` | `build/CatCursor.app` |
 
-Windows offers 12 coats: the original five plus Ragdoll, Calico, Golden Shaded, Silver Shaded, Siamese, Abyssinian and Black Tabby. The macOS version retains the original five.
+## 🧶 Desktop yarn ball (Windows only)
 
-The demos, shortcuts, downloads, and development notes below describe the macOS app.
+Want company without a cat chasing your pointer? Press **`Alt+M`** or right-click the tray icon and choose **玩毛线球** (Play with yarn). The first time you turn it on, your cat runs to the bottom-right corner of the screen your pointer is on and sits down to play.
+
+![A calico taps the yarn ball with alternating paws, chases it as you drag it away, then sits down to play again](docs/media/windows-yarn.gif)
+
+- **Two taps at a time.** The cat taps twice with one paw, watches the ball slow down for about two seconds, then switches paws.
+- **Drag the ball to play.** Hold the left mouse button and drag the ball. The cat follows, and the app remembers where you let go, even after a restart.
+- **Keep working.** Moving the pointer, clicking and scrolling elsewhere won't interrupt play. `Ctrl+Alt+P` still pauses and resumes the app.
+
+Press `Alt+M` again or choose **回到鼠标** (Follow cursor) from the tray menu to resume pointer tracking. To change the shortcut, open Settings, choose a key combination under **玩毛线球快捷键** (Yarn shortcut) and click **应用** (Apply).
+
+## Coats and animations
+
+All images on this page were rendered by the Windows app in this repository. Both apps include Black, Orange, Tuxedo, Snow and Tabby. Windows adds Ragdoll, Calico, Golden Shaded, Silver Shaded, Siamese, Abyssinian and Black Tabby for a total of 12 coats.
+
+![Front and side views of all 12 Windows coats](docs/media/windows-coats.png)
+
+Open Settings from the Windows system tray to step through the 17 animations below. The last panel shows the skeleton overlay. See the [Windows guide](Windows/README.md) for more controls.
+
+![The 17 cat animations, from walking and paw swats to rolling and sleeping, plus the skeleton view](docs/media/windows-clips.png)
+
+---
+
+The features, shortcuts and development notes below describe the macOS app.
 
 ## macOS Highlights
 
@@ -65,12 +68,6 @@ The demos, shortcuts, downloads, and development notes below describe the macOS 
 ---
 
 ## Live Desktop Reactions
-
-<div align="center">
-  <img src="docs/media/interactions.gif" alt="Desktop reactions showcase: Paw swats, Purr and dizzy spin, 3D roll and volume meow, Idle sleep and wake stretch" width="840" />
-</div>
-
-<br />
 
 | Input / System Event | Cat Behavior | Visual FX & Audio |
 | :--- | :--- | :--- |
@@ -86,12 +83,6 @@ The demos, shortcuts, downloads, and development notes below describe the macOS 
 
 ## Five Coat Palettes
 
-<div align="center">
-  <img src="docs/media/coats-showcase.gif" alt="Five coat palettes: Black, Orange, Tuxedo, Snow, Tabby" width="840" />
-</div>
-
-<br />
-
 - **Coats**: `Black` (amber ring eyes), `Orange` (warm tabby stripes), `Tuxedo` (midnight coat), `Snow` (ice blue eyes), and `Tabby` (silver stripes).
 - **Scale & Positioning**: Continuous size slider from `60%` to `160%`, `On cursor` paw-hotspot pinning or `Companion` offset mode, and an independent zero-lag target pointer dot (`Off`, `Dot`, or glowing red `Laser`).
 - **Coat-Tuned Voice Pitch**: `AVAudioEngine` scales varispeed playback rate per coat (`Black 1.06x`, `Orange 0.88x`, `Tuxedo 1.04x`, `Snow 1.08x`, `Tabby 0.96x`) with natural pitch jitter and smooth exponential loop crossfades.
@@ -99,12 +90,6 @@ The demos, shortcuts, downloads, and development notes below describe the macOS 
 ---
 
 ## Under the Hood: 3D Articulated Rig & SDF Renderer
-
-<div align="center">
-  <img src="docs/media/mechanism-rig.gif" alt="Synchronized 360-degree turntable showing SDF sticker render alongside 5-color 3D articulated skeleton" width="840" />
-</div>
-
-<br />
 
 Unlike conventional cursor replacements that swap flat bitmap sheets, `CatCursorCore` synthesizes every frame procedurally on CPU via `CoreGraphics`:
 
@@ -114,21 +99,7 @@ Unlike conventional cursor replacements that swap flat bitmap sheets, `CatCursor
 
 ---
 
-## All 17 Procedural Animations
-
-<div align="center">
-  <img src="docs/media/all-clips-gallery.gif" alt="Gallery of all 17 procedural cat animations playing live" width="840" />
-</div>
-
----
-
 ## Menu Bar & Mechanism Inspector
-
-<div align="center">
-  <img src="docs/media/app-ui.png" alt="Cat Cursor native macOS Menu Bar Popover and Mechanism & Sprites Inspector window" width="880" />
-</div>
-
-<br />
 
 - **Menu Bar Popover**: Toggle active/pause (`⌘⌥P`), pick coats, resize (`60%–160%`), choose `On cursor` / `Companion` and `Off` / `Dot` / `Laser`, adjust audio volume and individual reaction chips, or trigger personality actions (`Meow`, `Purr`, `Spin`, `Stretch`, `Roll`, `Sleep`) on demand.
 - **Mechanism & Sprites Inspector** (3-tab native window):
@@ -140,12 +111,12 @@ Unlike conventional cursor replacements that swap flat bitmap sheets, `CatCursor
 
 ## Download & Build
 
-### Pre-built App (Recommended)
+### Installing the macOS app
 
-Download the latest universal macOS build (Apple Silicon & Intel, macOS 14+) from [GitHub Releases](https://github.com/wxwxOk/cat-cursor/releases/latest):
+Check [this repository’s releases](https://github.com/hewinloose/cat-cursor/releases) for available downloads. If there is no macOS package for your version, follow the source build instructions below.
 
-1. Download **`CatCursor-v1.0.0-macos-universal.dmg`** (or `.zip`).
-2. Open the DMG and drag **`CatCursor.app`** into **`Applications`**.
+1. Download the `.dmg` or `.zip` file for macOS.
+2. Open the disk image or extract the archive, then drag **`CatCursor.app`** into **`Applications`**.
 3. Because the app is ad-hoc signed (not notarized with a paid Apple Developer ID), if macOS Gatekeeper blocks the first launch, clear the quarantine attribute once:
 
 ```bash
@@ -220,19 +191,24 @@ cat-cursor/
 │   ├── Sounds/                   # MP3 recordings used by both apps
 │   ├── Package.swift             # Local SwiftPM resource package
 │   └── CatSounds.swift           # SwiftPM sound lookup
-└── docs/media/                   # Screenshots and demos
+└── docs/media/                   # Project renders and demos
 ```
 
 ---
 
-## Inspiration & License
+## Acknowledgements and license
 
-Inspired by the charming web experience **Cat cursor** (`cat-cursor-xi.vercel.app`), re-engineered from the ground up as a native macOS desktop companion in pure Swift.
+Thank you to [wxwxOk](https://github.com/wxwxOk/) for open-sourcing [Cat Cursor](https://github.com/wxwxOk/cat-cursor). This project builds on that macOS app and adds an independent Windows implementation.
+
+- Official Cat Cursor website: [https://www.catcursor.space/](https://www.catcursor.space/)
+- Original inspiration: [Cat cursor](https://cat-cursor-xi.vercel.app/) on the web
 
 Released under the [MIT License](LICENSE).
 
+## Friends
 
-## 社区
+### Community · 社区
 
-本开源项目已链接并认可 [LINUX DO 社区](https://linux.do)。
+This open-source project links to and endorses the [LINUX DO community](https://linux.do/).
 
+本开源项目已链接并认可 [LINUX DO 社区](https://linux.do/)。
