@@ -41,7 +41,15 @@ Want company without a cat chasing your pointer? Press **`Alt+M`** or right-clic
 - **Drag the ball to play.** Hold the left mouse button and drag the ball. The cat follows, and the app remembers where you let go, even after a restart.
 - **Keep working.** Moving the pointer, clicking and scrolling elsewhere won't interrupt play. `Ctrl+Alt+P` still pauses and resumes the app.
 
-Press `Alt+M` again or choose **回到鼠标** (Follow cursor) from the tray menu to resume pointer tracking. To change the shortcut, open Settings, choose a key combination under **玩毛线球快捷键** (Yarn shortcut) and click **应用** (Apply).
+Press `Alt+M` again or choose **回到鼠标** (Follow cursor) from the tray menu to resume pointer tracking.
+
+## ⚙️ Windows preferences and updates
+
+Click the gear in the bottom-left corner of the Windows main window to open **偏好设置** (Preferences). To change the default `Alt+M` shortcut, choose a combination under **玩毛线球快捷键** (Yarn shortcut) and click **应用** (Apply).
+
+- **开机自动启动 (Launch at startup)** — off by default. When enabled, it adds the `CatCursor` value under the current user's `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` key; no administrator rights are required.
+- **自动更新 (Automatic updates)** — off by default. When enabled, the app checks the latest release of `hewinloose/cat-cursor` on GitHub in the background at every startup, verifies `CatCursor-vX.Y.Z-windows-x64.exe` against the release's `SHA256SUMS.txt`, and restarts to install only after you confirm. The directory containing `CatCursor.exe` must be writable so the update can replace it; otherwise the current version remains unchanged.
+- **Uninstalling** — turn off **开机自动启动** in this popup first, quit from the tray menu, then delete `CatCursor.exe` and `%LOCALAPPDATA%\CatCursor`.
 
 ## Coats and animations
 

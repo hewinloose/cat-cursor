@@ -1,4 +1,4 @@
-name: Release macOS Universal
+name: Release
 
 on:
   push:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.0.1)'
+        description: 'Release tag (vX.Y.Z, e.g. v1.0.3)'
         required: true
         type: string
 
@@ -19,10 +19,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build-and-release:
-    name: Build & Publish Universal macOS App
-    runs-on: macos-15
-
+  build-windows:
+    name: Build Windows x64 artifact
+    runs-on: windows-2022
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -31,11 +30,89 @@ jobs:
 
       - name: Resolve release metadata
         id: meta
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            TAG="${{ inputs.tag }}"
+          $tag = if ($env:EVENT_NAME -eq 'workflow_dispatch') { $env:INPUT_TAG } else { $env:REF_NAME }
+          if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+$') {
+            throw "Invalid release tag '$tag'. Expected vX.Y.Z (for example v1.0.3)."
+          }
+          $version = $tag.Substring(1)
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Host "Release tag: $tag (version: $version)"
+
+      - name: Install MinGW-w64
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-gcc
+
+      - name: Build Windows executable
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ steps.meta.outputs.version }}
+          MSYS2_LOCATION: ${{ steps.msys2.outputs.msys2-location }}
+        run: |
+          $candidates = @()
+          if ($env:MSYS2_LOCATION) { $candidates += (Join-Path $env:MSYS2_LOCATION 'mingw64\bin') }
+          $candidates += 'C:\msys64\mingw64\bin'
+          $mingw = $candidates | Where-Object { Test-Path (Join-Path $_ 'g++.exe') } | Select-Object -First 1
+          if (-not $mingw) {
+            throw "MinGW-w64 g++.exe not found. Checked: $($candidates -join ', ')"
+          }
+          $env:Path = "$mingw;$env:Path"
+          & .\Windows\build.ps1 -Version $env:APP_VERSION
+
+      - name: Stage Windows release asset
+        shell: pwsh
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          $exe = '.\build\windows\CatCursor.exe'
+          if (-not (Test-Path $exe)) { throw "Build output not found: $exe" }
+          $asset = "CatCursor-$env:TAG-windows-x64.exe"
+          New-Item -ItemType Directory -Force -Path .\dist | Out-Null
+          Copy-Item $exe ".\dist\$asset" -Force
+          Get-Item ".\dist\$asset" | Select-Object Name, Length
+
+      - name: Upload Windows release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: dist/CatCursor-${{ steps.meta.outputs.tag }}-windows-x64.exe
+          if-no-files-found: error
+
+  build-and-release:
+    name: Build macOS app, combine checksums & publish release
+    runs-on: macos-15
+    needs: build-windows
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            TAG="$INPUT_TAG"
           else
-            TAG="${GITHUB_REF_NAME}"
+            TAG="$REF_NAME"
+          fi
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid release tag '${TAG}'. Expected vX.Y.Z (for example v1.0.3)."
+            exit 1
           fi
           VERSION="${TAG#v}"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
@@ -62,7 +139,7 @@ jobs:
           echo "Bundled audio files: ${SOUND_COUNT}"
           test "${SOUND_COUNT}" -eq 14
 
-      - name: Package .zip, .dmg, and SHA256SUMS.txt
+      - name: Package .zip and .dmg
         env:
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
@@ -93,9 +170,26 @@ jobs:
             sleep 3
           done
           rm -rf dist/dmg-staging
+          ls -lh dist/
 
+      - name: Download Windows release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: dist
+
+      - name: Generate combined SHA256SUMS.txt
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          DMG_NAME="CatCursor-${TAG}-macos-universal.dmg"
+          ZIP_NAME="CatCursor-${TAG}-macos-universal.zip"
+          WIN_NAME="CatCursor-${TAG}-windows-x64.exe"
+          for file in "dist/${DMG_NAME}" "dist/${ZIP_NAME}" "dist/${WIN_NAME}"; do
+            test -f "$file" || { echo "::error::Missing release asset: $file"; exit 1; }
+          done
           echo "==> Generating SHA256SUMS.txt..."
-          (cd dist && shasum -a 256 "${DMG_NAME}" "${ZIP_NAME}" > SHA256SUMS.txt)
+          (cd dist && shasum -a 256 "${DMG_NAME}" "${ZIP_NAME}" "${WIN_NAME}" > SHA256SUMS.txt)
           cat dist/SHA256SUMS.txt
           ls -lh dist/
 
@@ -106,46 +200,53 @@ jobs:
         run: |
           DMG_NAME="CatCursor-${TAG}-macos-universal.dmg"
           ZIP_NAME="CatCursor-${TAG}-macos-universal.zip"
+          WIN_NAME="CatCursor-${TAG}-windows-x64.exe"
+          for file in "dist/${DMG_NAME}" "dist/${ZIP_NAME}" "dist/${WIN_NAME}" "dist/SHA256SUMS.txt"; do
+            test -f "$file" || { echo "::error::Missing release file: $file"; exit 1; }
+          done
 
           cat > dist/release-notes.md << EOF
-          ## Cat Cursor for macOS — ${TAG}
+          ## Cat Cursor ${TAG}
 
-          Native macOS desktop companion and real-time 3D procedural cat cursor, built in pure Swift (\`AppKit\`, \`SwiftUI\`, \`CoreGraphics\`, \`CoreAudio\`, \`AVAudioEngine\`) with zero third-party dependencies.
+          Native desktop cat companion for macOS and Windows.
 
           ### Release Assets / 发布文件
 
-          | File | Description | Architecture |
+          | File | Platform | Description |
           | :--- | :--- | :--- |
-          | \`${DMG_NAME}\` | Drag-and-drop macOS installer image (\`CatCursor.app\` -> \`Applications\`) | Universal (\`arm64\` + \`x86_64\`) |
-          | \`${ZIP_NAME}\` | Portable \`.app\` bundle archive created with \`ditto\` | Universal (\`arm64\` + \`x86_64\`) |
-          | \`SHA256SUMS.txt\` | SHA-256 checksums for verification | — |
+          | \`${DMG_NAME}\` | macOS | Drag-and-drop installer image (\`CatCursor.app\` -> \`Applications\`), Universal (\`arm64\` + \`x86_64\`) |
+          | \`${ZIP_NAME}\` | macOS | Portable \`.app\` bundle archive created with \`ditto\`, Universal (\`arm64\` + \`x86_64\`) |
+          | \`${WIN_NAME}\` | Windows 10/11 x64 | Portable single-file executable |
+          | \`SHA256SUMS.txt\` | All | SHA-256 checksums for every release asset |
 
-          ### Installation & First Launch / 安装与首次启动
+          ### Installation / 安装
 
-          1. Requires **macOS 14.0 (Sonoma)** or later.
-          2. Open \`${DMG_NAME}\` and drag **\`CatCursor.app\`** into **\`Applications\`**.
-          3. Because this build is ad-hoc signed (not notarized with a paid Apple Developer ID), if macOS Gatekeeper blocks the first launch, run once in Terminal:
+          1. **macOS 14.0 (Sonoma) or later:** Open \`${DMG_NAME}\` and drag **\`CatCursor.app\`** into **\`Applications\`**.
+          2. **Windows 10/11 x64:** Download \`${WIN_NAME}\` and run it directly; no installer or administrator rights are required.
+          3. Because the macOS build is ad-hoc signed (not notarized with a paid Apple Developer ID), if macOS Gatekeeper blocks the first launch, run once in Terminal:
 
           \`\`\`bash
           xattr -dr com.apple.quarantine /Applications/CatCursor.app
           open /Applications/CatCursor.app
           \`\`\`
 
-          For global click and scroll reactions across third-party apps, grant **Accessibility** permission (\`System Settings -> Privacy & Security -> Accessibility\`).
+          For global click and scroll reactions across third-party apps on macOS, grant **Accessibility** permission (\`System Settings -> Privacy & Security -> Accessibility\`).
           EOF
 
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release upload "${TAG}" \
               "dist/${DMG_NAME}" \
               "dist/${ZIP_NAME}" \
+              "dist/${WIN_NAME}" \
               "dist/SHA256SUMS.txt" \
               --clobber
           else
             gh release create "${TAG}" \
               "dist/${DMG_NAME}" \
               "dist/${ZIP_NAME}" \
+              "dist/${WIN_NAME}" \
               "dist/SHA256SUMS.txt" \
-              --title "Cat Cursor ${TAG} (macOS Universal)" \
+              --title "Cat Cursor ${TAG}" \
               --notes-file dist/release-notes.md \
               --generate-notes
           fi

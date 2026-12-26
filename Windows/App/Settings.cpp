@@ -246,6 +246,8 @@ void parseIni(std::string_view text, Settings& settings) {
             if (parseBoolStrict(value, flag)) settings.reactToVolume = flag;
         } else if (equalsIgnoreCase(key, "rest")) {
             if (parseBoolStrict(value, flag)) settings.rest = flag;
+        } else if (equalsIgnoreCase(key, "autoUpdate")) {
+            if (parseBoolStrict(value, flag)) settings.autoUpdate = flag;
         } else if (equalsIgnoreCase(key, "yarnX")) {
             if (parseIntStrict(value, number)) yarnX = number;
         } else if (equalsIgnoreCase(key, "yarnY")) {
@@ -281,6 +283,7 @@ std::string serialize(const Settings& settings) {
     out += "wheel=" + std::string(boolText(settings.wheel)) + "\n";
     out += "reactToVolume=" + std::string(boolText(settings.reactToVolume)) + "\n";
     out += "rest=" + std::string(boolText(settings.rest)) + "\n";
+    out += "autoUpdate=" + std::string(boolText(settings.autoUpdate)) + "\n";
     const auto shortcut = settings.yarnShortcut.label();
     out += "yarnHotkey=" + std::string(shortcut.begin(), shortcut.end()) + "\n";
     if (settings.yarnSpot) {
@@ -344,6 +347,7 @@ Settings Settings::load() {
 
     if (fileExists(iniPath)) {
         if (readSmallFile(iniPath, text, 64 * 1024)) parseIni(text, settings);
+        settings.launchAtStartup = settings.launchAtStartupEnabled();
         return settings;
     }
 
@@ -352,7 +356,51 @@ Settings Settings::load() {
     if (fileExists(legacyPath) && readSmallFile(legacyPath, text, 256 * 1024)) {
         if (parseLegacyXml(text, settings)) writeFileAtomic(iniPath, serialize(settings));
     }
+    settings.launchAtStartup = settings.launchAtStartupEnabled();
     return settings;
+}
+
+bool Settings::launchAtStartupEnabled() const {
+    constexpr wchar_t keyPath[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+    constexpr wchar_t valueName[] = L"CatCursor";
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, keyPath, 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS) return false;
+    DWORD type = 0, bytes = 0;
+    const LONG queried = RegQueryValueExW(key, valueName, nullptr, &type, nullptr, &bytes);
+    RegCloseKey(key);
+    return queried == ERROR_SUCCESS && (type == REG_SZ || type == REG_EXPAND_SZ) && bytes >= sizeof(wchar_t);
+}
+
+bool Settings::applyLaunchAtStartup(bool enabled) const {
+    constexpr wchar_t keyPath[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+    constexpr wchar_t valueName[] = L"CatCursor";
+    HKEY key = nullptr;
+    if (!enabled) {
+        const LONG opened = RegOpenKeyExW(HKEY_CURRENT_USER, keyPath, 0, KEY_SET_VALUE, &key);
+        if (opened == ERROR_FILE_NOT_FOUND) return true;
+        if (opened != ERROR_SUCCESS) return false;
+        const LONG removed = RegDeleteValueW(key, valueName);
+        RegCloseKey(key);
+        return removed == ERROR_SUCCESS || removed == ERROR_FILE_NOT_FOUND;
+    }
+    const LONG created = RegCreateKeyExW(HKEY_CURRENT_USER, keyPath, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr);
+    if (created != ERROR_SUCCESS) return false;
+    wchar_t path[MAX_PATH] = {};
+    const DWORD length = GetModuleFileNameW(nullptr, path, ARRAYSIZE(path));
+    if (!length || length >= ARRAYSIZE(path)) {
+        RegCloseKey(key);
+        return false;
+    }
+    std::wstring command;
+    command.reserve(length + 2);
+    command.push_back(L'\"');
+    command.append(path, length);
+    command.push_back(L'\"');
+    const auto bytes = static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t));
+    const LONG written = RegSetValueExW(key, valueName, 0, REG_SZ,
+                                        reinterpret_cast<const BYTE*>(command.c_str()), bytes);
+    RegCloseKey(key);
+    return written == ERROR_SUCCESS;
 }
 
 void Settings::save() const {

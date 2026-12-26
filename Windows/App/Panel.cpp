@@ -22,9 +22,9 @@
 #endif
 
 #include <windows.h>
+#include "PanelTheme.h"
 #include <windowsx.h>
 #include <commctrl.h>
-#include "YarnShortcut.h"
 
 // Direct2D's render target has a DrawText method, but <windows.h> defines a
 // DrawText macro. Clear it before d2d1.h (pulled in by CatRenderer.h) is parsed.
@@ -68,16 +68,10 @@ constexpr UINT32 kCell = 0xFBFBF8;
 constexpr UINT32 kSoft = 0xF1F0EC;
 constexpr UINT32 kShadow = 0xDDDAD2;
 
-constexpr COLORREF kGdiPaper = RGB(246, 246, 243);
-constexpr COLORREF kGdiWhite = RGB(255, 255, 255);
-constexpr COLORREF kGdiLine = RGB(226, 225, 220);
-constexpr COLORREF kGdiAmber = RGB(233, 181, 58);
-constexpr COLORREF kGdiInk = RGB(29, 29, 33);
-constexpr COLORREF kGdiText = RGB(92, 92, 88);
+using namespace panelTheme;
 
 constexpr wchar_t kPanelClass[] = L"CatCursorPanelWindow";
 constexpr wchar_t kStageClass[] = L"CatCursorPanelStage";
-constexpr wchar_t kFontFace[] = L"Microsoft YaHei UI";
 constexpr UINT_PTR kTimerId = 1;
 constexpr int kTimerMs = 16;
 constexpr int kIdiApp = 1; // IDI_APP in the application resources
@@ -107,7 +101,7 @@ constexpr int kCompassSlots[9] = {0, 1, 2, 3, -1, 4, 5, 6, 7};
 enum : int {
     ID_COAT = 101, ID_SIZE = 102, ID_FOLLOW = 103, ID_DOT = 104, ID_VOLUME = 105,
     ID_AUDIO = 106, ID_REACT = 107, ID_SHAKE = 108, ID_WHEEL = 109, ID_REST = 110,
-    ID_YARN_MODS = 111, ID_YARN_KEY = 112, ID_YARN_APPLY = 113, ID_YARN_RESET = 114
+    ID_PREFERENCES = 115
 };
 
 enum : int {
@@ -161,16 +155,13 @@ D2D1_ROUNDED_RECT roundRect(const R& r, float rad) {
 } // namespace
 
 // ---------------------------------------------------------------------------
-// Implementation.
-
 struct Panel::Impl {
     Settings& settings_;
     std::function<void()> changed_;
     std::function<void(CatClip)> play_;
     std::function<void(float)> sandboxVolume_;
     std::function<void(CatSoundCue)> previewSound_;
-    std::function<bool(YarnShortcut)> bindYarn_;
-    bool yarnBound_ = false;
+    std::function<void()> openPreferences_;
 
     HWND hwnd_ = nullptr;
     HWND stage_ = nullptr;
@@ -182,19 +173,18 @@ struct Panel::Impl {
 
     // GDI resources for the native side.
     HFONT titleFont_ = nullptr, subtitleFont_ = nullptr, sectionFont_ = nullptr;
-    HFONT bodyFont_ = nullptr, valueFont_ = nullptr, smallFont_ = nullptr;
+    HFONT bodyFont_ = nullptr, valueFont_ = nullptr, gearFont_ = nullptr;
     HBRUSH paperBrush_ = nullptr, whiteBrush_ = nullptr, lineBrush_ = nullptr, accentBrush_ = nullptr;
     HCURSOR curArrow_ = nullptr, curHand_ = nullptr, curSizeWE_ = nullptr, curSizeAll_ = nullptr;
 
     // Native controls.
     HWND title_ = nullptr, subtitle_ = nullptr, section1_ = nullptr, section2_ = nullptr;
     HWND coatLabel_ = nullptr, sizeLabel_ = nullptr, followLabel_ = nullptr, dotLabel_ = nullptr, volumeLabel_ = nullptr;
-    HWND valueSize_ = nullptr, valueVolume_ = nullptr, hint1_ = nullptr, hint2_ = nullptr;
+    HWND valueSize_ = nullptr, valueVolume_ = nullptr;
     HWND coatCombo_ = nullptr, followCombo_ = nullptr, dotCombo_ = nullptr;
     HWND sizeSlider_ = nullptr, volumeSlider_ = nullptr;
     HWND audioCheck_ = nullptr, reactCheck_ = nullptr, shakeCheck_ = nullptr, wheelCheck_ = nullptr, restCheck_ = nullptr;
-    HWND yarnTitle_ = nullptr, yarnMods_ = nullptr, yarnKey_ = nullptr, yarnPlus_ = nullptr;
-    HWND yarnApply_ = nullptr, yarnReset_ = nullptr, yarnStatus_ = nullptr;
+    HWND preferencesButton_ = nullptr;
 
     // Direct2D / DirectWrite resources.
     ID2D1Factory* d2d_ = nullptr;
@@ -269,10 +259,10 @@ struct Panel::Impl {
 
     Impl(Settings& settings, std::function<void()> changed, std::function<void(CatClip)> play,
          std::function<void(float)> sandboxVolume, std::function<void(CatSoundCue)> previewSound,
-         std::function<bool(YarnShortcut)> bindYarn)
+         std::function<void()> openPreferences)
         : settings_(settings), changed_(std::move(changed)), play_(std::move(play)),
           sandboxVolume_(std::move(sandboxVolume)), previewSound_(std::move(previewSound)),
-          bindYarn_(std::move(bindYarn)) {
+          openPreferences_(std::move(openPreferences)) {
         QueryPerformanceFrequency(&qpcFreq_);
         initialize();
     }
@@ -471,12 +461,14 @@ struct Panel::Impl {
         sectionFont_ = make(14.0f, true);
         bodyFont_ = make(13.0f, false);
         valueFont_ = make(13.0f, true);
-        smallFont_ = make(11.5f, false);
+        gearFont_ = CreateFontW(-static_cast<int>(std::lround(17 * scale_)), 0, 0, 0, FW_NORMAL,
+                                FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                                CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe MDL2 Assets");
         if (ready_) applyFonts();
     }
 
     void destroyFonts() {
-        HFONT* fonts[] = {&titleFont_, &subtitleFont_, &sectionFont_, &bodyFont_, &valueFont_, &smallFont_};
+        HFONT* fonts[] = {&titleFont_, &subtitleFont_, &sectionFont_, &bodyFont_, &valueFont_, &gearFont_};
         for (HFONT* f : fonts) {
             if (*f) { DeleteObject(*f); *f = nullptr; }
         }
@@ -505,11 +497,7 @@ struct Panel::Impl {
         set(shakeCheck_, bodyFont_);
         set(wheelCheck_, bodyFont_);
         set(restCheck_, bodyFont_);
-        set(yarnTitle_, sectionFont_);
-        for (auto h : {yarnMods_, yarnPlus_, yarnKey_, yarnApply_, yarnReset_}) set(h, bodyFont_);
-        set(yarnStatus_, smallFont_);
-        set(hint1_, smallFont_);
-        set(hint2_, smallFont_);
+        set(preferencesButton_, gearFont_);
     }
 
     void createControls() {
@@ -528,8 +516,6 @@ struct Panel::Impl {
         volumeLabel_ = makeStatic(L"音量", SS_LEFT | SS_CENTERIMAGE);
         valueSize_ = makeStatic(L"100%", SS_RIGHT | SS_CENTERIMAGE);
         valueVolume_ = makeStatic(L"65%", SS_RIGHT | SS_CENTERIMAGE);
-        hint1_ = makeStatic(L"快捷键需点击应用，其他修改自动保存。", SS_LEFT | SS_CENTERIMAGE);
-        hint2_ = makeStatic(L"关闭窗口后，桌面猫咪继续陪伴。", SS_LEFT | SS_CENTERIMAGE);
 
         auto makeCombo = [&](int id, const wchar_t* const* items, int count) -> HWND {
             HWND c = CreateWindowExW(0, L"COMBOBOX", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL,
@@ -562,23 +548,8 @@ struct Panel::Impl {
         wheelCheck_ = makeCheck(ID_WHEEL, L"滚轮翻滚");
         restCheck_ = makeCheck(ID_REST, L"闲置入睡");
 
-        yarnTitle_ = makeStatic(L"玩毛线球快捷键", SS_LEFT | SS_CENTERIMAGE);
-        yarnMods_ = makeCombo(ID_YARN_MODS, nullptr, 0);
-        for (auto choice : yarnModifiers)
-            SendMessageW(yarnMods_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(choice.label));
-        yarnPlus_ = makeStatic(L"+", SS_CENTER | SS_CENTERIMAGE);
-        yarnKey_ = makeCombo(ID_YARN_KEY, nullptr, 0);
-        for (char key : yarnKeys) {
-            const wchar_t text[] = {wchar_t(key), 0};
-            SendMessageW(yarnKey_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text));
-        }
-        auto makeButton = [&](int id, const wchar_t* text) {
-            return CreateWindowExW(0, L"BUTTON", text, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-                                   0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), inst_, nullptr);
-        };
-        yarnApply_ = makeButton(ID_YARN_APPLY, L"应用");
-        yarnReset_ = makeButton(ID_YARN_RESET, L"恢复默认");
-        yarnStatus_ = makeStatic(L"", SS_LEFT | SS_CENTERIMAGE);
+        preferencesButton_ = CreateWindowExW(0, L"BUTTON", L"偏好设置", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+                                             0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(ID_PREFERENCES), inst_, nullptr);
 
         stage_ = CreateWindowExW(0, kStageClass, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP,
                                  0, 0, 10, 10, hwnd_, nullptr, inst_, this);
@@ -622,17 +593,9 @@ struct Panel::Impl {
         place(shakeCheck_, 24, 380, 140, 24);
         place(wheelCheck_, 168, 380, 152, 24);
         place(restCheck_, 24, 410, 140, 24);
-        place(yarnTitle_, 25, 452, 190, 24);
-        place(yarnReset_, 232, 450, 88, 26);
-        place(yarnMods_, 25, 486, 135, 210);
-        place(yarnPlus_, 160, 486, 22, 24);
-        place(yarnKey_, 182, 486, 58, 260);
-        place(yarnApply_, 248, 484, 72, 27);
-        place(yarnStatus_, 25, 516, 300, 22);
-        place(hint1_, 25, ch - 48, 300, 18);
-        place(hint2_, 25, ch - 28, 300, 18);
+        place(preferencesButton_, 24, ch - 58, 34, 34);
 
-        float sx = 340, sy = 92;
+        constexpr float sx = 340, sy = 92;
         float sw = std::max(140.0f, cw - sx - 24), sh = std::max(140.0f, ch - sy - 24);
         place(stage_, sx, sy, sw, sh);
         InvalidateRect(hwnd_, nullptr, FALSE);
@@ -653,32 +616,6 @@ struct Panel::Impl {
         };
         accent(97);
         accent(285);
-        accent(457);
-    }
-
-    void showYarnStatus(bool conflict = false) {
-        std::wstring text;
-        if (!yarnBound_) text = L"快捷键不可用，请换一个组合或用托盘菜单。";
-        else text = (conflict ? L"新组合不可用，仍使用 " : L"当前：") + settings_.yarnShortcut.label();
-        SetWindowTextW(yarnStatus_, text.c_str());
-    }
-
-    void applyYarnShortcut(YarnShortcut shortcut) {
-        if (!bindYarn_(shortcut)) {
-            showYarnStatus(true);
-            return;
-        }
-        yarnBound_ = true;
-        syncYarnShortcut();
-    }
-
-    void syncYarnShortcut() {
-        const auto shortcut = settings_.yarnShortcut;
-        for (size_t i = 0; i < std::size(yarnModifiers); ++i) {
-            if (yarnModifiers[i].flags == shortcut.modifiers) SendMessageW(yarnMods_, CB_SETCURSEL, i, 0);
-        }
-        SendMessageW(yarnKey_, CB_SETCURSEL, yarnKeys.find(shortcut.key), 0);
-        showYarnStatus();
     }
 
     void syncControls() {
@@ -694,8 +631,6 @@ struct Panel::Impl {
         setCheck(shakeCheck_, settings_.shake);
         setCheck(wheelCheck_, settings_.wheel);
         setCheck(restCheck_, settings_.rest);
-        yarnBound_ = bindYarn_(settings_.yarnShortcut);
-        syncYarnShortcut();
         std::wstring sv = percentText(clampInt(settings_.size, 60, 160));
         std::wstring vv = percentText(clampInt(settings_.volume, 0, 100));
         SetWindowTextW(valueSize_, sv.c_str());
@@ -712,20 +647,6 @@ struct Panel::Impl {
             }
         };
         switch (id) {
-        case ID_YARN_MODS:
-        case ID_YARN_KEY:
-            if (code == CBN_SELCHANGE) showYarnStatus();
-            break;
-        case ID_YARN_APPLY: {
-            if (code != BN_CLICKED) break;
-            const auto mods = SendMessageW(yarnMods_, CB_GETCURSEL, 0, 0);
-            const auto key = SendMessageW(yarnKey_, CB_GETCURSEL, 0, 0);
-            if (mods != CB_ERR && key != CB_ERR) applyYarnShortcut({yarnModifiers[mods].flags, yarnKeys[key]});
-            break;
-        }
-        case ID_YARN_RESET:
-            if (code == BN_CLICKED) applyYarnShortcut(defaultYarnShortcut);
-            break;
         case ID_COAT: {
             if (code != CBN_SELCHANGE) break;
             int sel = static_cast<int>(SendMessageW(coatCombo_, CB_GETCURSEL, 0, 0));
@@ -762,6 +683,9 @@ struct Panel::Impl {
         case ID_SHAKE: if (code == BN_CLICKED) applyCheck(shakeCheck_, settings_.shake); break;
         case ID_WHEEL: if (code == BN_CLICKED) applyCheck(wheelCheck_, settings_.wheel); break;
         case ID_REST: if (code == BN_CLICKED) applyCheck(restCheck_, settings_.rest); break;
+        case ID_PREFERENCES:
+            if (code == BN_CLICKED && openPreferences_) openPreferences_();
+            break;
         default: break;
         }
     }
@@ -889,11 +813,29 @@ struct Panel::Impl {
         case WM_CLOSE:
             hidePanel();
             return 0;
+        case WM_DRAWITEM: {
+            if (wp != ID_PREFERENCES) break;
+            auto& item = *reinterpret_cast<DRAWITEMSTRUCT*>(lp);
+            HDC dc = item.hDC;
+            int state = SaveDC(dc);
+            RECT r = item.rcItem;
+            FillRect(dc, &r, paperBrush_);
+            SelectObject(dc, GetStockObject(NULL_PEN));
+            SelectObject(dc, item.itemState & ODS_SELECTED ? accentBrush_ : whiteBrush_);
+            Ellipse(dc, r.left, r.top, r.right, r.bottom);
+            SelectObject(dc, gearFont_);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, kGdiInk);
+            DrawTextW(dc, L"\uE713", 1, &r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            if ((item.itemState & ODS_FOCUS) && !(item.itemState & ODS_NOFOCUSRECT)) DrawFocusRect(dc, &r);
+            RestoreDC(dc, state);
+            return TRUE;
+        }
         case WM_CTLCOLORSTATIC:
         case WM_CTLCOLORBTN: {
             HDC dc = reinterpret_cast<HDC>(wp);
             HWND ctl = reinterpret_cast<HWND>(lp);
-            bool secondary = ctl == subtitle_ || ctl == hint1_ || ctl == hint2_;
+            bool secondary = ctl == subtitle_;
             SetBkColor(dc, kGdiPaper);
             SetTextColor(dc, secondary ? kGdiText : kGdiInk);
             SetBkMode(dc, OPAQUE);
@@ -1987,9 +1929,10 @@ struct Panel::Impl {
 
 Panel::Panel(Settings& settings, std::function<void()> changed, std::function<void(CatClip)> play,
              std::function<void(float)> sandboxVolume, std::function<void(CatSoundCue)> previewSound,
-             std::function<bool(YarnShortcut)> bindYarn)
+             std::function<void()> openPreferences)
     : impl(std::make_unique<Impl>(settings, std::move(changed), std::move(play),
-                                  std::move(sandboxVolume), std::move(previewSound), std::move(bindYarn))) {}
+                                  std::move(sandboxVolume), std::move(previewSound),
+                                  std::move(openPreferences))) {}
 
 Panel::~Panel() = default;
 

@@ -2,6 +2,8 @@
 #include "Audio.h"
 #include "DesktopInput.h"
 #include "YarnWindow.h"
+#include "Update.h"
+#include "PreferencesPopup.h"
 #include "../Graphics/Bitmap.h"
 #include <commctrl.h>
 #include <shellapi.h>
@@ -10,11 +12,13 @@
 #include <chrono>
 #include <stdexcept>
 #include <string_view>
+#include <thread>
+#include <atomic>
 
 namespace cat {
 namespace {
+constexpr UINT trayEvent=WM_APP+1,openSettings=WM_APP+2,updateReady=WM_APP+3;
 constexpr wchar_t hostClass[]=L"CatCursor.Native.Host",layerClass[]=L"CatCursor.Native.Layer";
-constexpr UINT trayEvent=WM_APP+1,openSettings=WM_APP+2;
 using Clock=std::chrono::steady_clock;
 struct Screen {
     HMONITOR monitor=nullptr;
@@ -54,7 +58,11 @@ class Desktop {
     }
     Bitmap catImage,dotImage;
     Audio audio;
+    std::unique_ptr<PendingUpdate> pendingUpdate;
+    std::atomic<bool> updateFinished{false};
+    std::jthread updateThread;
     std::unique_ptr<Panel> panel;
+    std::unique_ptr<PreferencesPopup> preferences;
     Clock::time_point last{},lastVolume{};
     Point lastPointer{};
     double dotScale=0;
@@ -103,7 +111,44 @@ class Desktop {
         }
         return true;
     }
+    void startUpdateCheck(){
+        if(!settings.autoUpdate){updateThread.request_stop();return;}
+        if(updateThread.joinable())return;
+        updateThread=std::jthread([this](std::stop_token stop){
+            try {
+                auto update=std::make_unique<PendingUpdate>();
+                if(update->download(stop)&&!stop.stop_requested())pendingUpdate=std::move(update);
+            } catch(...) { /* A failed check should not interrupt the desktop. */ }
+            updateFinished.store(true);
+            PostMessageW(host,updateReady,0,0);
+        });
+    }
+    void handleUpdate(){
+        if(!updateFinished.exchange(false))return;
+        const bool cancelled=updateThread.get_stop_token().stop_requested();
+        updateThread.join();
+        auto update=std::move(pendingUpdate);
+        if(!settings.autoUpdate)return;
+        if(cancelled){startUpdateCheck();return;}
+        if(!update)return;
+        const auto& version=update->package.version;
+        const auto message=L"发现 Cat Cursor 新版本 v"+std::wstring(version.begin(),version.end())+L"。\n现在重启并安装吗？";
+        HWND owner=GetActiveWindow();
+        if(MessageBoxW(owner,message.c_str(),L"Cat Cursor 自动更新",MB_YESNO|MB_ICONINFORMATION|MB_DEFBUTTON2)==IDYES && settings.autoUpdate){
+            if(update->install())PostQuitMessage(0);
+            else MessageBoxW(owner,L"安装失败，请从发布页手动更新。",L"Cat Cursor",MB_OK|MB_ICONWARNING);
+        }
+    }
+    void showPreferences(){
+        if(!panel)return;
+        if(!preferences)preferences=std::make_unique<PreferencesPopup>(settings,panel->hwnd(),[this]{
+            settings.save();
+            startUpdateCheck();
+        },[this](YarnShortcut shortcut){return bindYarn(shortcut);});
+        preferences->show();
+    }
     void showPanel(){
+        if(preferences&&IsWindowVisible(preferences->hwnd())){SetForegroundWindow(preferences->hwnd());return;}
         release();
         if(!panel)panel=std::make_unique<Panel>(settings,[this]{
             brain.config=config();if(!settings.audio)audio.stop();settings.save();
@@ -115,7 +160,7 @@ class Desktop {
             brain.handleVolumeChange(level,level<=.01f);
         },[this](CatSoundCue cue){
             audio.preview(cue,CatCoat(settings.coat),settings.audio,settings.volume/100.);
-        },[this](YarnShortcut shortcut){return bindYarn(shortcut);});
+        },[this]{showPreferences();});
         panel->show();
     }
     void menu(){
@@ -212,6 +257,7 @@ class Desktop {
                 return 0;
             case WM_INPUT:self->input(reinterpret_cast<HRAWINPUT>(lp));break;
             case openSettings:self->showPanel();return 0;
+            case updateReady:self->handleUpdate();return 0;
             case trayEvent:
                 if(lp==WM_LBUTTONUP)self->showPanel();else if(lp==WM_RBUTTONUP)self->menu();return 0;
             case WM_DISPLAYCHANGE:case WM_SETTINGCHANGE:
@@ -234,12 +280,14 @@ public:
         tray.cbSize=sizeof(tray);tray.hWnd=host;tray.uID=1;tray.uFlags=NIF_TIP|NIF_MESSAGE|NIF_ICON;
         tray.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(1));tray.uCallbackMessage=trayEvent;notify(NIM_ADD);
         hotkey=RegisterHotKey(host,1,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,'P');
+        startUpdateCheck();
         bindYarn(settings.yarnShortcut);
         RAWINPUTDEVICE mouse{1,2,RIDEV_INPUTSINK,host};
         if(!RegisterRawInputDevices(&mouse,1,sizeof(mouse)))throw std::runtime_error("Raw Input initialization failed");
         last=Clock::now();SetTimer(host,1,16,nullptr);
         if(settingsOpen)showPanel();
         MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){
+            if(preferences&&IsWindowVisible(preferences->hwnd())&&IsDialogMessageW(preferences->hwnd(),&msg))continue;
             if(panel&&IsWindowVisible(panel->hwnd())&&IsDialogMessageW(panel->hwnd(),&msg))continue;
             TranslateMessage(&msg);DispatchMessageW(&msg);
         }
@@ -251,7 +299,9 @@ public:
             if(yarnHotkeyId)UnregisterHotKey(host,yarnHotkeyId);
             notify(NIM_DELETE);
         }
-        panel.reset();if(dot)DestroyWindow(dot);if(overlay)DestroyWindow(overlay);if(host)DestroyWindow(host);
+        updateThread.request_stop();
+        if(updateThread.joinable())updateThread.join();
+        preferences.reset();panel.reset();if(dot)DestroyWindow(dot);if(overlay)DestroyWindow(overlay);if(host)DestroyWindow(host);
     }
 };
 static int launch(int argc,wchar_t** argv){
@@ -265,6 +315,7 @@ static int launch(int argc,wchar_t** argv){
         exportSheet(argv[2],cmd==L"--render-ear-sheet");return 0;
     }
     if(cmd==L"--verify-audio")return Audio().loadedCount()==14?0:3;
+    if(cmd==L"--updated"&&argc==3)finishUpdate(argv[2]);
     HANDLE mutex=CreateMutexW(nullptr,FALSE,L"Local\\CatCursor.Windows.Desktop");
     if(!mutex)return 1;
     if(GetLastError()==ERROR_ALREADY_EXISTS){
