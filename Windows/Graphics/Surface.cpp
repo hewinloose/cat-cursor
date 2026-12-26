@@ -142,10 +142,9 @@ void drawFace(Canvas& c,const RigWorkspace& w,const SolvedCatRig& r,const CatPos
     for(double s:{1.,-1.}){
         auto decal=skullDecal(w,r,s*eyeAz+clamp(e.lookX,-1.,1.)*.09,eyeEl+clamp(e.lookY,-1.,1.)*.09);
         double vis=smooth(.08,.26,decal(0,0).f);if(vis<=0)continue;
-        bool lid=std::max(happy,1-smooth(.3,.55,open))>.5;
-        auto ink=dizzy>.5||lid?pal.lid:pal.eye;ink.a=float(vis);
         std::vector<Decal> pts;
         if(dizzy>.5){
+            auto ink=pal.lid;ink.a=float(vis);
             int n=hi?44:30;
             for(int i=0;i<=n;i++){
                 double u=double(i)/n,a=u*tau*2.15+e.phase*s,rad=(eyeR+.5)*(.06+.94*u);
@@ -165,8 +164,12 @@ void drawFace(Canvas& c,const RigWorkspace& w,const SolvedCatRig& r,const CatPos
             auto pt=decal(x*radius*xs,off+radius*((v>0?top*v:-bottom*v)-(v>0?tilt*x*v:0)));
             pts.push_back(pt);if(pt.ok)pupil.push_back(pt.p);
         }
-        if(pal.pupil&&!lid&&pupil.size()>5){auto col=*pal.pupil;col.a=float(vis);c.polygon(pupil,col);}
-        strokeDecal(c,pts,true,ink,eyeW*mix(1,1.12,happy),.95/scale);
+        if(pal.pupil&&top>bottom&&pupil.size()>5){auto col=*pal.pupil;col.a=float(vis);c.polygon(pupil,col);}
+        // Keep the colored rim until the gap narrows to two stroke widths.
+        double width=eyeW*mix(1,1.12,happy);
+        double t=smooth(0,2*width,radius*(top-bottom));
+        auto ink=rgba(mix(pal.lid.r,pal.eye.r,t),mix(pal.lid.g,pal.eye.g,t),mix(pal.lid.b,pal.eye.b,t),vis);
+        strokeDecal(c,pts,true,ink,width,.95/scale);
     }
     double m=clamp(p.mouth.open,0.,1.15);
     if(m>.03){

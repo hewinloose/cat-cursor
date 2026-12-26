@@ -1810,10 +1810,8 @@ public enum CatRenderer {
             ctx.saveGState()
             ctx.setAlpha(CGFloat(vis))
 
-            let isLid = max(happyVal, 1.0 - smooth(0.3, 0.55, openVal))
-            ctx.setStrokeColor((dizzyVal > 0.5 || isLid > 0.5) ? palette.lid : palette.eye)
-
             if dizzyVal > 0.5 {
+                ctx.setStrokeColor(palette.lid)
                 let segs = hi ? 44 : 30
                 let phase = eyes.phase * side
                 let maxR = CatRigSpec.eyeR + 0.5
@@ -1856,7 +1854,7 @@ public enum CatRenderer {
                 pts.append(decal(lx, ly))
             }
 
-            if let pupilColor = palette.pupil, isLid <= 0.5 {
+            if let pupilColor = palette.pupil, topLift > botDrop {
                 let visible = pts.filter(\.ok)
                 if visible.count > 5 {
                     ctx.setFillColor(pupilColor)
@@ -1869,7 +1867,16 @@ public enum CatRenderer {
                     ctx.fillPath()
                 }
             }
-            strokeDecal(in: ctx, pts: pts, closed: true, width: CatRigSpec.eyeW * mix(1.0, 1.12, happyVal), minWidth: minW)
+            // Keep the colored rim until the gap narrows to two stroke widths.
+            let width = CatRigSpec.eyeW * mix(1.0, 1.12, happyVal)
+            let t = CGFloat(smooth(0, 2 * width, radius * (topLift - botDrop)))
+            if t > 0, t < 1, let lid = palette.lid.components, let eye = palette.eye.components {
+                func channel(_ i: Int) -> CGFloat { lid[i] + (eye[i] - lid[i]) * t }
+                ctx.setStrokeColor(CGColor(srgbRed: channel(0), green: channel(1), blue: channel(2), alpha: 1))
+            } else {
+                ctx.setStrokeColor(t > 0 ? palette.eye : palette.lid)
+            }
+            strokeDecal(in: ctx, pts: pts, closed: true, width: width, minWidth: minW)
             ctx.restoreGState()
         }
 

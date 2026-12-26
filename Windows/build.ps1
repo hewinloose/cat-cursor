@@ -12,7 +12,7 @@ $flags = @('-std=c++20','-O2','-Wall','-Wextra','-DUNICODE','-D_UNICODE','-DNOMI
 $libs = @('-ld2d1','-ldwrite','-lwindowscodecs','-lole32','-luuid','-lcomctl32','-lgdi32','-lshell32','-lshcore')
 Push-Location $root
 try {
-    $sources = @(Get-ChildItem 'Windows\Core\*.cpp','Windows\Graphics\*.cpp','Windows\App\*.cpp','Windows\Tests\CoreTests.cpp')
+    $sources = @(Get-ChildItem 'Windows\Core\*.cpp','Windows\Graphics\*.cpp','Windows\App\*.cpp','Windows\Tests\CoreTests.cpp','Windows\Tests\BlinkTests.cpp')
     $objects = @{}
     # Bound compiler concurrency on low-memory machines. Each unit has its own log.
     $jobs = [Math]::Min(6,[Environment]::ProcessorCount)
@@ -39,6 +39,12 @@ try {
     if ($LASTEXITCODE) { throw 'Test link failed.' }
     & "$work\CoreTests.exe"
     if ($LASTEXITCODE) { throw 'Core regression failed.' }
+    $blink = Get-ChildItem 'Windows\Core\*.cpp','Windows\Graphics\*.cpp','Windows\Tests\BlinkTests.cpp' | ForEach-Object { $objects[$_.BaseName] }
+    & $compiler -static @blink @libs -o "$work\BlinkTests.exe"
+    if ($LASTEXITCODE) { throw 'Blink test link failed.' }
+    & "$work\BlinkTests.exe"
+    if ($LASTEXITCODE) { throw 'Blink regression failed.' }
+    $objects.Remove('BlinkTests')
     & $windres -i Windows/App/Resources.rc -O coff -o "$work\resources.o"
     if ($LASTEXITCODE) { throw 'Resource compilation failed.' }
     $objects.Remove('CoreTests')
