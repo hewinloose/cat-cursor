@@ -1,3 +1,4 @@
+#include "../App/DesktopInput.h"
 #include "../Core/CatStateMachine.h"
 #include "../Graphics/RigWorkspace.h"
 #include <algorithm>
@@ -10,6 +11,29 @@ constexpr double dt=1./60;
 static bool near(double a,double b){return std::abs(a-b)<1e-6;}
 static bool has(const CatFrameSnapshot& snap,CatSoundCue::Kind cue){
     return std::any_of(snap.soundCues.begin(),snap.soundCues.end(),[cue](auto c){return c.kind==cue;});
+}
+static void checkDesktopInput(){
+    CatStateMachine crossing({100,100});
+    crossing.position={0,140};
+    crossing.rebaseScreen({100,100},.5);
+    assert(near((crossing.position.x-100)*2,-100)&&near((crossing.position.y-100)*2,40));
+    crossing.rebaseScreen({100,100},2);
+    assert(near(crossing.position.x,0)&&near(crossing.position.y,140));
+    crossing.tick(dt);assert(near(crossing.smoothedPointerSpeed,0));
+    WheelInput wheel;CatStateMachine fine,normal;
+    wheel.apply(fine,5,false);assert(fine.currentClip==C::roll&&near(fine.rollAngle,.09));
+    wheel.apply(fine,-1,true);wheel.apply(fine,-1,true);assert(near(fine.rollAngle,.054));
+    wheel.apply(normal,-120,false);assert(near(normal.rollAngularVelocity,-6.8));
+    for(C clip:{C::idle,C::walk,C::run,C::sit,C::loading,C::drag,C::sleep}){
+        CatStateMachine brain;brain.config.idleSleepEnabled=false;
+        DesktopDemo demo{};demo.start(brain,clip);
+        for(int i=0;i<300&&demo.active();i++){
+            auto frame=brain.tick(dt);demo.apply(frame,dt);
+            assert(frame.clip==clip&&!brain.isDragging&&frame.progress>=0&&frame.progress<1);
+        }
+        assert(!demo.active()&&demo.elapsed>=duration(clip)&&demo.elapsed<duration(clip)+dt+1e-8);
+        assert(brain.tick(dt).clip==C::idle);
+    }
 }
 // Match the input traces and tolerances in CatCursorCoreTests.swift.
 static void checkGait(){
@@ -125,6 +149,6 @@ int main(){
     rest.updatePointerTarget({205,200});for(int i=0;i<15;i++)rest.tick(dt);
     assert(rest.currentClip==C::sleep);rest.updatePointerTarget({216,200});auto wake=rest.tick(dt);
     assert(wake.clip==C::wakeUp&&has(wake,CatSoundCue::wakeStretch));
-    checkGait();checkGestures();checkLieDown();
-    printf("OK: 17 clips / %d poses, SDF, 50 ear projections, 100 paw anchors, gait, clicks, drag, volume, roll, shake, tease, pounce, lie down, sleep and wake\n",frames);
+    checkGait();checkGestures();checkLieDown();checkDesktopInput();
+    printf("OK: 17 clips / %d poses, SDF, 50 ear projections, 100 paw anchors, gait, clicks, drag, volume, roll, shake, tease, pounce, lie down, sleep, wake, DPI, fine wheel and desktop demos\n",frames);
 }

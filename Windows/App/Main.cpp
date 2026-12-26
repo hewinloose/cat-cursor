@@ -1,6 +1,6 @@
 #include "Panel.h"
 #include "Audio.h"
-#include "../Core/CatStateMachine.h"
+#include "DesktopInput.h"
 #include "../Graphics/Bitmap.h"
 #include <commctrl.h>
 #include <shellapi.h>
@@ -41,6 +41,14 @@ class Desktop {
     Settings settings=Settings::load();
     Screen screen;
     CatStateMachine brain{screen.pointer(),config(),mode(),ppu()};
+    WheelInput wheel;
+    DesktopDemo demo;
+    Point pointer(){
+        const double oldDpi=screen.dpi;
+        auto p=screen.pointer();
+        if(oldDpi!=screen.dpi)brain.rebaseScreen(p,oldDpi/screen.dpi);
+        return p;
+    }
     Bitmap catImage,dotImage;
     Audio audio;
     std::unique_ptr<Panel> panel;
@@ -64,13 +72,14 @@ class Desktop {
             last=Clock::now();SetTimer(host,1,16,nullptr);
         }
     }
-    void play(CatClip clip){if(paused)toggle();release();brain.triggerManualClip(clip);}
+    void play(CatClip clip){if(paused)toggle();release();demo.start(brain,clip);}
     void showPanel(){
         release();
         if(!panel)panel=std::make_unique<Panel>(settings,[this]{
             brain.config=config();if(!settings.audio)audio.stop();settings.save();
         },[this](CatClip clip){play(clip);},[this](float level){
             if(paused)toggle();
+            demo.cancel();
             brain.handleVolumeChange(level,level<=.01f);
         },[this](CatSoundCue cue){
             audio.preview(cue,CatCoat(settings.coat),settings.audio,settings.volume/100.);
@@ -81,7 +90,8 @@ class Desktop {
         release();menuOpen=true;HMENU root=CreatePopupMenu(),actions=CreatePopupMenu();
         AppendMenuW(root,MF_STRING,1,L"设置与动作…");
         AppendMenuW(root,MF_STRING,2,paused?(hotkey?L"继续陪伴\tCtrl+Alt+P":L"继续陪伴"):(hotkey?L"暂停陪伴\tCtrl+Alt+P":L"暂停陪伴"));
-        for(int i=0;i<17;i++)AppendMenuW(actions,MF_STRING,10+i,clipNames[i]);
+        for(auto clip:{CatClip::meow,CatClip::purrAndTurn,CatClip::spinAndFall,CatClip::stretch,CatClip::roll,CatClip::sleep})
+            AppendMenuW(actions,MF_STRING,10+int(clip),clipNames[int(clip)]);
         AppendMenuW(root,MF_POPUP,reinterpret_cast<UINT_PTR>(actions),L"逗猫");
         AppendMenuW(root,MF_SEPARATOR,0,nullptr);AppendMenuW(root,MF_STRING,3,L"退出 Cat Cursor");
         POINT p{};GetCursorPos(&p);SetForegroundWindow(host);
@@ -97,16 +107,16 @@ class Desktop {
         auto& m=raw.data.mouse;auto flags=m.usButtonFlags;
         if(flags&RI_MOUSE_LEFT_BUTTON_UP)release();
         if(!flags&&!left)return;
-        auto p=screen.pointer();
+        auto p=pointer();
+        if(flags&(RI_MOUSE_LEFT_BUTTON_DOWN|RI_MOUSE_RIGHT_BUTTON_DOWN|RI_MOUSE_MIDDLE_BUTTON_DOWN|RI_MOUSE_WHEEL|RI_MOUSE_HWHEEL))demo.cancel();
         // Like the Swift local + global monitors, process panel input here exactly once.
         brain.updatePointer(p,mode(),ppu());
         if(flags&RI_MOUSE_LEFT_BUTTON_DOWN){left=true;brain.handleLeftClick(p);}
         else if(left&&(m.lLastX||m.lLastY))brain.handleLeftDrag(p);
         if(flags&RI_MOUSE_RIGHT_BUTTON_DOWN)brain.handleRightClick();
         if(flags&RI_MOUSE_MIDDLE_BUTTON_DOWN)brain.handleMiddleClick();
-        double delta=short(m.usButtonData)/double(WHEEL_DELTA);
-        if(flags&RI_MOUSE_WHEEL)brain.handleScroll(0,delta);
-        if(flags&RI_MOUSE_HWHEEL)brain.handleScroll(delta,0);
+        if(flags&RI_MOUSE_WHEEL)wheel.apply(brain,short(m.usButtonData),false);
+        if(flags&RI_MOUSE_HWHEEL)wheel.apply(brain,short(m.usButtonData),true);
     }
     void pointerDot(Point p){
         if(!settings.dot){if(IsWindowVisible(dot))ShowWindow(dot,SW_HIDE);return;}
@@ -130,16 +140,18 @@ class Desktop {
     void tick(){
         if(paused)return;
         auto now=Clock::now();double dt=std::chrono::duration<double>(now-last).count();last=now;
-        auto p=screen.pointer();
+        auto p=pointer();
         if((left||brain.isDragging)&&!(GetAsyncKeyState(VK_LBUTTON)&0x8000))release();
         brain.updatePointer(p,mode(),ppu());
         if(now-lastVolume>=std::chrono::milliseconds(100)){
             lastVolume=now;float v=0;bool mute=false;
-            if(audio.volumeChanged(v,mute)&&settings.reactToVolume)brain.handleVolumeChange(v,mute);
+            if(audio.volumeChanged(v,mute)&&settings.reactToVolume){demo.cancel();brain.handleVolumeChange(v,mute);}
             CURSORINFO info{};info.cbSize=sizeof(info);
             brain.setSystemBusy(GetCursorInfo(&info)&&(info.hCursor==LoadCursorW(nullptr,IDC_WAIT)||info.hCursor==LoadCursorW(nullptr,IDC_APPSTARTING)));
         }
-        auto frame=brain.tick(std::clamp(dt,.001,.1));auto coat=CatCoat(settings.coat);
+        dt=std::clamp(dt,.001,.1);
+        auto frame=brain.tick(dt);auto coat=CatCoat(settings.coat);
+        demo.apply(frame,dt);
         audio.update(frame.clip,frame.soundCues,coat,settings.audio,settings.volume/100.);
         int size=2*int(ceil(130*std::max(.75,settings.size/100.)*screen.dpi));
         auto rt=catImage.begin(size,size);

@@ -98,6 +98,24 @@ void CatStateMachine::updatePointerTarget(Point newTarget) {
     updatePointer(newTarget, followMode, pixelsPerUnit);
 }
 
+void CatStateMachine::rebaseScreen(Point anchor, double oldToNewScale) {
+    auto rebase = [&](Point& p) {
+        p.x = anchor.x + (p.x - anchor.x) * oldToNewScale;
+        p.y = anchor.y + (p.y - anchor.y) * oldToNewScale;
+    };
+    rebase(position);
+    rebase(targetPosition);
+    rebase(pointerPosition);
+    rebase(previousPointerPosition);
+    rebase(sleepAnchorPointer);
+    rebase(sitAnchorPointer);
+    rebase(leftDownPointer);
+    // Ground pins and gesture history belong to the previous coordinate system.
+    prevGroundPos = screenPosToGroundRig(position);
+    resetFootTrackers();
+    motionSamples.clear();
+}
+
 void CatStateMachine::handleLeftClick(Point point) {
     pointerPosition = point;
     handleLeftClick();

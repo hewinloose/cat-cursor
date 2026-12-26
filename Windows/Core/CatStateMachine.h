@@ -89,6 +89,8 @@ public:
     void updatePointer(Point pointer, CursorFollowMode followMode = CursorFollowMode::onPointer, double pixelsPerUnit = 34.0);
     /// Convenience alias keeping compatibility with simpler callers/tests.
     void updatePointerTarget(Point newTarget);
+    // Rebase stored desktop coordinates when crossing a per-monitor DPI boundary.
+    void rebaseScreen(Point anchor, double oldToNewScale);
 
     /// Swift: `handleLeftClick(at point: CGPoint? = nil)`.
     void handleLeftClick(Point point);
