@@ -8,6 +8,7 @@
 #endif
 
 #include <windows.h>
+#include <shellapi.h>
 #include "Update.h"
 #include "PanelTheme.h"
 #include "YarnShortcut.h"
@@ -22,14 +23,14 @@ namespace cat {
 namespace {
 constexpr wchar_t kClassName[] = L"CatCursorPreferencesPopup";
 using namespace panelTheme;
-constexpr int kWidth = 480, kHeight = 412;
+constexpr int kWidth = 480, kHeight = 436;
 constexpr int kGeneralTop = 76, kShortcutTop = 172;
 constexpr DWORD style = WS_POPUP | WS_CLIPCHILDREN;
 constexpr DWORD exStyle = WS_EX_TOOLWINDOW;
 enum : int {
     ID_STARTUP = 201, ID_UPDATE = 202, ID_MODS = 203, ID_KEY = 204,
     ID_APPLY = 205, ID_RESET = 206, ID_CLOSE = 207,
-    ID_GENERAL = 208, ID_ABOUT = 209, ID_CHECK_UPDATE = 210
+    ID_GENERAL = 208, ID_ABOUT = 209, ID_CHECK_UPDATE = 210, ID_GITHUB = 211
 };
 }
 
@@ -56,6 +57,7 @@ struct PreferencesPopup::Impl {
     HWND appLicense_ = nullptr;
     HWND appTagline_ = nullptr;
     HWND checkUpdate_ = nullptr;
+    HWND githubLink_ = nullptr;
     HWND updateStatus_ = nullptr;
     HFONT font_ = nullptr, heading_ = nullptr, small_ = nullptr;
     HBRUSH paper_ = CreateSolidBrush(kGdiPaper);
@@ -156,6 +158,7 @@ struct PreferencesPopup::Impl {
         appVersion_ = makeStatic(L"", SS_CENTER | SS_CENTERIMAGE);
         appLicense_ = makeStatic(L"MIT License", SS_CENTER | SS_CENTERIMAGE);
         appTagline_ = makeStatic(L"轻巧的桌面猫咪伴侣", SS_CENTER | SS_CENTERIMAGE);
+        githubLink_ = makeStatic(L"https://github.com/hewinloose/cat-cursor", SS_CENTER | SS_CENTERIMAGE | SS_NOTIFY);
         checkUpdate_ = makeButton(ID_CHECK_UPDATE, L"检查更新");
         updateStatus_ = makeStatic(L"", SS_CENTER | SS_CENTERIMAGE);
         close_ = makeButton(ID_CLOSE, L"×");
@@ -171,7 +174,7 @@ struct PreferencesPopup::Impl {
         aboutPage_ = about;
         for (HWND control : {title_, startup_, yarnTitle_, mods_, plus_, key_, apply_, reset_, status_})
             if (control) ShowWindow(control, about ? SW_HIDE : SW_SHOW);
-        for (HWND control : {update_, updateHint_, appName_, appVersion_, appLicense_, appTagline_, checkUpdate_, updateStatus_})
+        for (HWND control : {update_, updateHint_, appName_, appVersion_, appLicense_, appTagline_, githubLink_, checkUpdate_, updateStatus_})
             if (control) ShowWindow(control, about ? SW_SHOW : SW_HIDE);
         InvalidateRect(hwnd_, nullptr, TRUE);
     }
@@ -220,10 +223,11 @@ struct PreferencesPopup::Impl {
         place(appVersion_, 44, 192, 392, 24, body);
         place(appLicense_, 44, 220, 392, 20, small);
         place(appTagline_, 44, 245, 392, 22, body);
-        place(update_, 48, 278, 384, 24, body);
-        place(updateHint_, 62, 303, 370, 18, small);
-        place(updateStatus_, 44, 326, 392, 20, small);
-        place(checkUpdate_, 145, 352, 190, 34, body);
+        place(githubLink_, 44, 267, 392, 18, small);
+        place(update_, 48, 292, 384, 24, body);
+        place(updateHint_, 62, 317, 370, 18, small);
+        place(updateStatus_, 44, 340, 392, 20, small);
+        place(checkUpdate_, 145, 365, 190, 34, body);
         if (font_) DeleteObject(font_);
         if (heading_) DeleteObject(heading_);
         if (small_) DeleteObject(small_);
@@ -322,6 +326,7 @@ struct PreferencesPopup::Impl {
         SetWindowTextW(status_, text.c_str());
     }
 
+
     void applyShortcut() {
         const auto mods = SendMessageW(mods_, CB_GETCURSEL, 0, 0);
         const auto key = SendMessageW(key_, CB_GETCURSEL, 0, 0);
@@ -335,6 +340,10 @@ struct PreferencesPopup::Impl {
     }
 
     void onCommand(int id, int code) {
+        if (id == ID_GITHUB && code == STN_CLICKED) {
+            ShellExecuteW(hwnd_, L"open", L"https://github.com/hewinloose/cat-cursor", nullptr, nullptr, SW_SHOWNORMAL);
+            return;
+        }
         if (id == ID_MODS || id == ID_KEY) {
             if (code == CBN_SELCHANGE) showStatus();
             return;

@@ -19,8 +19,8 @@ static void checkUpdate(const fs::path& dir) {
                              hash + "  CatCursor-v1.10.0-windows-x64.exe\r\n";
     auto pkg = parseUpdate(sums, "1.9.9");
     CHECK(pkg && pkg->version == "1.10.0" && pkg->sha256 == hash);
-    CHECK(!parseUpdate(sums, "1.10.0"));
-    CHECK(!parseUpdate(sums, "2.0.0"));
+    CHECK(hasCurrentUpdate(sums, "1.10.0"));
+    CHECK(!hasCurrentUpdate(sums, "1.9.9"));
     for (auto version : {"1.10.0-beta", "1.10", "1.10.0.1", "1.10.999999", "../1.1.1"})
         CHECK(!parseUpdate(hash + "  CatCursor-v" + version + "-windows-x64.exe", "1.9.9"));
     CHECK(!parseUpdate(std::string(64, 'x') + "  CatCursor-v2.0.0-windows-x64.exe", "1.0.0"));
@@ -149,6 +149,8 @@ static void checkPopup() {
     SendDlgItemMessageW(window, 209, BM_CLICK, 0, 0);
     CHECK(!IsWindowVisible(GetDlgItem(window, 201)) && IsWindowVisible(GetDlgItem(window, 202)));
     CHECK(IsWindowVisible(GetDlgItem(window, 210)) && !IsWindowVisible(GetDlgItem(window, 203)));
+    HWND github = FindWindowExW(window, nullptr, L"STATIC", L"https://github.com/hewinloose/cat-cursor");
+    CHECK(github && IsWindowVisible(github));
     SendDlgItemMessageW(window, 210, BM_CLICK, 0, 0);
     CHECK(checks == 1 && !IsWindowEnabled(GetDlgItem(window, 210)));
     prefs.setUpdateMessage(L"当前已是最新版本");

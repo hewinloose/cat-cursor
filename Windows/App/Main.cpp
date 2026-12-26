@@ -62,6 +62,7 @@ class Desktop {
     std::jthread updateThread;
     std::atomic<bool> updateFinished{false};
     bool manualUpdateCheck=false;
+    UpdateCheckResult updateResult=UpdateCheckResult::failed;
     std::unique_ptr<Panel> panel;
     std::unique_ptr<PreferencesPopup> preferences;
     Clock::time_point last{},lastVolume{};
@@ -120,25 +121,27 @@ class Desktop {
         updateThread=std::jthread([this](std::stop_token stop){
             try {
                 auto update=std::make_unique<PendingUpdate>();
-                if(update->download(stop)&&!stop.stop_requested())pendingUpdate=std::move(update);
-            } catch(...) { /* A failed check should not interrupt the desktop. */ }
+                updateResult=update->download(stop);
+                if(updateResult==UpdateCheckResult::available&&!stop.stop_requested())pendingUpdate=std::move(update);
+            } catch(...) { updateResult=UpdateCheckResult::failed; }
             updateFinished.store(true);
             PostMessageW(host,updateReady,0,0);
         });
     }
     void handleUpdate(){
         if(!updateFinished.exchange(false))return;
-        const bool cancelled=updateThread.get_stop_token().stop_requested();
         updateThread.join();
         auto update=std::move(pendingUpdate);
+        const auto result=updateResult;
         const bool manual=std::exchange(manualUpdateCheck,false);
         if(!settings.autoUpdate&&!manual)return;
-        if(cancelled){
-            if(preferences)preferences->setUpdateMessage(L"检查已取消。");
+        if(result==UpdateCheckResult::cancelled){
+            if(manual&&preferences)preferences->setUpdateMessage(L"检查已取消。");
             if(settings.autoUpdate)startUpdateCheck();
             return;
         }
-        if(!update){if(manual&&preferences)preferences->setUpdateMessage(L"当前已是最新版本，或暂时无法连接更新服务器。");return;}
+        if(result==UpdateCheckResult::upToDate){if(manual&&preferences)preferences->setUpdateMessage(L"当前已是最新版本。");return;}
+        if(result==UpdateCheckResult::failed||!update){if(manual&&preferences)preferences->setUpdateMessage(L"无法连接 GitHub 更新服务器，请检查网络后重试。");return;}
         const auto& version=update->package.version;
         const auto message=L"发现 Cat Cursor 新版本 v"+std::wstring(version.begin(),version.end())+L"。\n现在重启并安装吗？";
         if(preferences)preferences->setUpdateMessage((L"已发现新版本 v"+std::wstring(version.begin(),version.end())).c_str());

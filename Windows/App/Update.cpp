@@ -90,6 +90,29 @@ std::optional<UpdatePackage> parseUpdate(const std::string& sums, const std::str
     }
     return result;
 }
+bool hasCurrentUpdate(const std::string& sums, const std::string& current) {
+    constexpr std::string_view prefix = "CatCursor-v", suffix = "-windows-x64.exe";
+    const auto installed = versionNumber(current);
+    if (!installed) return false;
+    std::istringstream lines(sums);
+    std::string line;
+    bool found = false;
+    while (std::getline(lines, line)) {
+        if (line.ends_with('\r')) line.pop_back();
+        if (line.size() <= 66 || line[64] != ' ' || (line[65] != ' ' && line[65] != '*')) continue;
+        auto name = std::string_view(line).substr(66);
+        if (!name.starts_with(prefix) || !name.ends_with(suffix)) continue;
+        name.remove_prefix(prefix.size());
+        name.remove_suffix(suffix.size());
+        auto candidate = versionNumber(name);
+        const auto hash = line.substr(0, 64);
+        if (found || !candidate || *candidate != *installed ||
+            hash.find_first_not_of("0123456789ABCDEFabcdef") != std::string::npos) return false;
+        found = true;
+    }
+    return found;
+}
+
 
 bool verifyUpdate(const std::wstring& path, const std::string& expected) {
     std::ifstream in(path.c_str(), std::ios::binary);
@@ -128,25 +151,28 @@ PendingUpdate::~PendingUpdate() {
     if (!path.empty()) DeleteFileW(path.c_str());
 }
 
-bool PendingUpdate::download(std::stop_token stop) {
+UpdateCheckResult PendingUpdate::download(std::stop_token stop) {
     std::ostringstream sums;
-    if (!getAsset(L"latest/download/SHA256SUMS.txt", sums, 65536, stop)) return false;
+    if (!getAsset(L"latest/download/SHA256SUMS.txt", sums, 65536, stop))
+        return stop.stop_requested() ? UpdateCheckResult::cancelled : UpdateCheckResult::failed;
     auto latest = parseUpdate(sums.str(), CATCURSOR_VERSION);
-    if (!latest || stop.stop_requested()) return false;
+    if (!latest) return hasCurrentUpdate(sums.str(), CATCURSOR_VERSION) ? UpdateCheckResult::upToDate : UpdateCheckResult::failed;
+    if (stop.stop_requested()) return UpdateCheckResult::cancelled;
     package = *latest;
     const std::wstring version(package.version.begin(), package.version.end());
     const auto asset = L"download/v" + version + L"/CatCursor-v" + version + L"-windows-x64.exe";
     const auto exe = executablePath();
-    if (exe.empty()) return false;
-    // Keep staging and replacement on the same volume, even for portable installs.
+    if (exe.empty()) return UpdateCheckResult::failed;
     auto folder = exe.substr(0, exe.find_last_of(L'\\') + 1);
     wchar_t temp[MAX_PATH]{};
-    if (!GetTempFileNameW(folder.c_str(), L"Cat", 0, temp)) return false;
+    if (!GetTempFileNameW(folder.c_str(), L"Cat", 0, temp)) return UpdateCheckResult::failed;
     path = temp;
     std::ofstream out(temp, std::ios::binary);
-    if (!out || !getAsset(asset, out, 64u << 20, stop)) return false;
+    if (!out || !getAsset(asset, out, 64u << 20, stop))
+        return stop.stop_requested() ? UpdateCheckResult::cancelled : UpdateCheckResult::failed;
     out.close();
-    return out.good() && !stop.stop_requested() && verifyUpdate(path, package.sha256);
+    if (stop.stop_requested()) return UpdateCheckResult::cancelled;
+    return out.good() && verifyUpdate(path, package.sha256) ? UpdateCheckResult::available : UpdateCheckResult::failed;
 }
 
 bool PendingUpdate::install() {
