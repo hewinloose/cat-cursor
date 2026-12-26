@@ -22,4 +22,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Windows\build.ps1
 
 脚本调用系统的 `csc.exe`，从绘制代码生成图标和 `build\windows\preview.png`，将 14 个原版 MP3 和 MIT 许可证嵌入 `build\windows\CatCursor.exe`。只需分发该 EXE；重新编译前请先通过托盘退出旧版本。可用 `CatCursor.exe --render-qa-sheet preview.png` 离线导出动作总览。
 
+构建时会检查待机猫咪的 8 个可见耳尖位置，以及从左转 24° 到右转 24° 的 9 个角度下两耳之间的轮廓。`build\windows\ear-views.png` 展示正面、左右 45° 和左右侧面放大图。斜视时两耳受俯视角度影响有自然的高低差，正侧面时两耳重合。
+
 Windows 版采用 WinForms、Win32 分层窗口、Raw Input、Core Audio 与 GDI+，按原版动作时长、毛色和 22° 投影重新实现。使用投影关节和矢量轮廓，不是 Swift 解析 IK / SDF 渲染器的逐行移植。动作检视整合进设置窗口，不含 macOS 版的毛线球沙盒和交互式精灵表。

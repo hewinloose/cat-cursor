@@ -111,11 +111,15 @@ namespace CatCursor
             }
             tail[0] = hip;
             double down = Math.Max(sit, lie);
+            // Lower the raised tail behind the body as it turns towards the camera.
+            // Otherwise the foreshortened tail projects straight through the ear gap.
+            double curl = run ? 0 : S(.78, .98, Math.Cos(yaw)) * (1-down);
             for (int i = 1; i <= 12; i++)
             {
                 double u = i / 12.0;
                 double arch = run ? 18*u + 4*Sin(q+u)*u : 51*u + 2.5*Sin(u*.5);
                 double wave = (6*Sin(time*.51-u*.45) + 2*Sin(q))*u*u;
+                arch -= curl * 40*u;
                 double y = (pelvisY + arch)*(1-down) + down*(4 + (pelvisY-4)*Math.Exp(-6*u) + 1.7*Sin(u + time*.35));
                 double z = -16 - (run ? 48*u : 20*Math.Sin(2.55*u));
                 tail[i] = Project(wave + down*29*(1-Math.Cos(2.65*u))*.5, y, z*(1-down) + down*(-7 - 28*Math.Sin(2.75*u)));
@@ -166,24 +170,109 @@ namespace CatCursor
                 }
             }
         }
+        // Project a stack of ear cross-sections in head space, as in CatRigSolver.earSlice.
+        // Only the last slice joins the skull. Including the whole skull in the ear
+        // hull would draw a straight tangent from each tip across the forehead.
+        const int Directions = 64;
+        static readonly PointF[] normals = UnitCircle();
+        static PointF[] UnitCircle()
+        {
+            var points = new PointF[Directions];
+            for (int i=0; i<Directions; i++) points[i]=P(Cos((double)i/Directions),Sin((double)i/Directions));
+            return points;
+        }
+        static double EarCurve(double depth, double radius, double power)
+        {
+            return 1 + radius * Math.Pow(1 - Math.Pow(1 - depth/34, power), .86);
+        }
+        struct Slice
+        {
+            public double X,Y,XX,XY,YY;
+            public void AddAxis(double x,double y) { XX+=x*x; XY+=x*y; YY+=y*y; }
+        }
+        readonly PointF[][] contours = {new PointF[Directions], new PointF[Directions],
+                                       new PointF[Directions], new PointF[Directions]};
+        double skullWidth, skullHeight;
+        void ProjectEars()
+        {
+            const double size=.8, up=.927184, depth=.374607, deg=Math.PI/180;
+            double c=Math.Cos(face), s=Math.Sin(face);
+            skullWidth = size * Motion.Length(26*c,21.5*s);
+            skullHeight = size * Motion.Length(20*up,depth*Motion.Length(26*s,21.5*c));
+            var slices = new Slice[9];
+            var skull = new Slice { XX=skullWidth*skullWidth, YY=skullHeight*skullHeight };
+            for (int ear=0;ear<2;ear++)
+            {
+                int side=ear*2-1;
+                double pitch=8*lie+12*stretch, splay=5*lie+6*stretch;
+                if (clip==Clip.Run) { pitch=18+7*Cos(q-.62); splay=6; }
+                if (clip==Clip.Walk) pitch=5+3*Cos(2*q-.45);
+                if (clip==Clip.Idle && side==1)
+                {
+                    double twitch=S(.022,0,Math.Abs(q-.545))+.7*S(.022,0,Math.Abs(q-.6));
+                    pitch+=14*twitch; splay+=24*twitch;
+                }
+                if (clip==Clip.Sit && side==-1)
+                {
+                    double twitch=S(.025,0,Math.Abs(q-.7));
+                    pitch+=12*twitch; splay+=22*twitch;
+                }
+                for (int j=0;j<slices.Length;j++)
+                {
+                    double u=(double)j/(slices.Length-1), d=25*(.4*u+.6*u*u);
+                    double outer=EarCurve(d,10.4,1.9), inner=EarCurve(d,12.5,1.6);
+                    double k=S(34,10,d)*deg, a=-pitch*k, b=-side*splay*k;
+                    double ca=Math.Cos(a), sa=Math.Sin(a), cb=Math.Cos(b), sb=Math.Sin(b);
+                    double x=side*(.5+(outer-inner)*.5), y=28-d, z=-.5+.06*d;
+                    double v=y*ca-z*sa;
+                    z=-2+y*sa+z*ca; y=13+x*sb+v*cb; x=side*15+x*cb-v*sb;
+                    var slice=new Slice { X=size*(x*c+z*s), Y=size*(depth*(z*c-x*s)-up*y) };
+                    // Project the three semi-axes of the oriented ellipsoid into its 2D covariance.
+                    double w=size*(outer+inner)*.5, h=size*(1+.03*d), t=size*EarCurve(d,9.5,1.5);
+                    double vy=depth*s*sb-up*cb, vz=depth*c;
+                    slice.AddAxis(w*c*cb,w*(-depth*s*cb-up*sb));
+                    slice.AddAxis(h*(-c*sb*ca+s*sa),h*(vy*ca+vz*sa));
+                    slice.AddAxis(t*(c*sb*sa+s*ca),t*(-vy*sa+vz*ca));
+                    slices[j]=slice;
+                }
+                for (int i=0;i<Directions;i++)
+                {
+                    double nx=normals[i].X, ny=normals[i].Y, best=double.NegativeInfinity;
+                    double skullRadius=Math.Sqrt(skull.XX*nx*nx+skull.YY*ny*ny);
+                    PointF root=P(skull.XX*nx/skullRadius,skull.YY*ny/skullRadius);
+                    for (int j=0;j<slices.Length;j++)
+                    {
+                        var slice=slices[j];
+                        double dx=slice.XX*nx+slice.XY*ny, dy=slice.XY*nx+slice.YY*ny;
+                        double radius=Math.Sqrt(nx*dx+ny*dy), support=slice.X*nx+slice.Y*ny+radius;
+                        if (j==slices.Length-1 && support>skullRadius)
+                            root=P(slice.X+dx/radius,slice.Y+dy/radius);
+                        if (support<=best) continue;
+                        best=support;
+                        contours[ear][i]=P(slice.X+dx/radius,slice.Y+dy/radius);
+                    }
+                    contours[ear+2][i]=root;
+                }
+            }
+        }
+        public void DrawIcon()
+        {
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            blink=1; ProjectEars();
+            outline=true; Head(); outline=false; Head();
+        }
         void Head()
         {
             var state = g.Save(); g.TranslateTransform(head.X, head.Y); g.RotateTransform((float)tilt);
-            double look = Math.Sin(face), foreshorten = Math.Abs(Math.Cos(face));
-            for (int side = -1; side <= 1; side += 2)
-            {
-                double x = side * (8 + 5*foreshorten) - 3*look;
-                double top = -31 + 2.5*side*look + 3*stretch + 2*Sin(time*.6+side*.25);
-                using (var ear = new GraphicsPath())
+            double look = Math.Sin(face);
+            using (var brush = new SolidBrush(BodyColor))
+            using (var pen = new Pen(edge,5.8f) { LineJoin=LineJoin.Round })
+                foreach (var contour in contours)
                 {
-                    ear.AddBezier(P(x-8,-6), P(x-7,-14), P(x-3,top), P(x,top));
-                    ear.AddBezier(P(x,top), P(x+3,top), P(x+7,-14), P(x+8,-6));
-                    ear.CloseFigure();
-                    if (outline) { using (var pen = new Pen(edge, 5.8f) { LineJoin=LineJoin.Round }) g.DrawPath(pen,ear); }
-                    using (var brush = new SolidBrush(BodyColor)) g.FillPath(brush,ear);
+                    if (outline) g.DrawPolygon(pen,contour);
+                    g.FillPolygon(brush,contour);
                 }
-            }
-            Oval(BodyColor, PointF.Empty, 20.8 + Pad/2, 17.6 + Pad/2);
+            g.ScaleTransform((float)(skullWidth/20.8),(float)(skullHeight/17.6));
             if (!outline)
             {
                 Stroke(rim, 1, P(-12,13.6), P(-5,16.7), P(3,17.2), P(10,15.1));
@@ -266,6 +355,7 @@ namespace CatCursor
             clip = animation; q = phase; time = clock; drowsy = sleepy;
             sit = sitting < 0 ? (clip == Clip.Sit || clip == Clip.Loading ? 1 : 0) : sitting;
             Pose(angle, gaze, lean);
+            ProjectEars();
             if (voicePhase < 1) mouth = Math.Max(mouth, S(.04,.2,voicePhase) * S(.83,.6,voicePhase));
             var state = g.Save();
             g.SmoothingMode = SmoothingMode.AntiAlias;

@@ -11,6 +11,14 @@ if ($resources.Count -ne 14) { throw 'Expected 14 MP3 files.' }
 $refs = @("/r:$framework\WPF\WindowsBase.dll", "/r:$framework\WPF\PresentationCore.dll")
 $icon = Join-Path $out 'cat.ico'
 $exe = Join-Path $out 'CatCursor.exe'
+$check = Join-Path $out 'EarProjection.exe'
+& $csc @common "/out:$check" "$PSScriptRoot\Checks\EarProjection.cs" "$PSScriptRoot\CatArt.cs" "$PSScriptRoot\Companion.cs"
+if ($LASTEXITCODE) { throw 'Ear check compilation failed.' }
+try {
+    & $check "$out\ear-views.png"
+    if ($LASTEXITCODE) { throw 'Ear projection checks failed. Inspect ear-views.png.' }
+} finally { Remove-Item $check }
+
 $tool = Join-Path $out 'ExportIcon.exe'
 & $csc @common /define:EXPORT_ICON "/out:$tool" "$PSScriptRoot\Export.cs" "$PSScriptRoot\CatArt.cs" "$PSScriptRoot\Companion.cs"
 if ($LASTEXITCODE) { throw 'Icon tool compilation failed.' }

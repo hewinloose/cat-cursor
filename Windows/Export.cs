@@ -35,8 +35,8 @@ namespace CatCursor
             using (var png = new MemoryStream())
             using (var writer = new BinaryWriter(File.Create(path)))
             {
-                g.TranslateTransform(128,315); g.ScaleTransform(5.1f,5.1f);
-                new CatArt(g,0).Draw(Clip.Idle,0,0,0);
+                g.TranslateTransform(128,164); g.ScaleTransform(4.45f,4.45f);
+                new CatArt(g,0).DrawIcon();
                 image.Save(png,ImageFormat.Png);
                 writer.Write((short)0); writer.Write((short)1); writer.Write((short)1);
                 writer.Write(0); writer.Write((short)1); writer.Write((short)32);
