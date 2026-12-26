@@ -10,6 +10,8 @@
   <a href="README.md">English</a>
   &nbsp;&middot;&nbsp;
   <a href="README_CN.md"><strong>简体中文</strong></a>
+  &nbsp;&middot;&nbsp;
+  <a href="Windows/README.md">Windows 版本</a>
 </p>
 
 <p>
