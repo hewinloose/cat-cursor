@@ -1213,7 +1213,12 @@ void Audio::Impl::update(CatClip clip, const std::vector<CatSoundCue>& cues, Cat
 
     advanceLoopFades(dt);
 
-    for (const CatSoundCue& cue : cues) processCue(cue, now);
+    // Match AppDelegate: purr, roll and fall already follow the clip above.
+    // Inspector previews bypass this filter and can play any individual cue.
+    for (const auto& cue : cues) {
+        if (cue.kind == CatSoundCue::meow || cue.kind == CatSoundCue::pawTap ||
+            cue.kind == CatSoundCue::wakeStretch) processCue(cue, now);
+    }
 }
 
 void Audio::Impl::stop() {
