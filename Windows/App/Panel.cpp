@@ -61,7 +61,6 @@ constexpr UINT32 kAmber = 0xE9B53A;
 constexpr UINT32 kAmberHover = 0xF2C65E;
 constexpr UINT32 kAmberDark = 0xBD851F;
 constexpr UINT32 kAmberLight = 0xFAD670;
-constexpr UINT32 kOrange = 0xE9852E;
 constexpr UINT32 kWhite = 0xFFFFFF;
 constexpr UINT32 kCell = 0xFBFBF8;
 constexpr UINT32 kSoft = 0xF1F0EC;
@@ -85,7 +84,11 @@ constexpr float kPi = 3.14159265358979323846f;
 constexpr float kWindowW = 980.0f, kWindowH = 680.0f;
 constexpr float kMinWindowW = 900.0f, kMinWindowH = 620.0f;
 
-constexpr const wchar_t* kCoatItems[] = {L"黑猫", L"橘猫", L"礼服", L"雪白", L"虎斑"};
+constexpr const wchar_t* kCoatItems[] = {L"黑猫", L"橘猫", L"礼服", L"雪白", L"虎斑",
+                                         L"布偶猫", L"三花猫", L"金渐层猫", L"银渐层猫"};
+constexpr UINT32 kCoatSwatches[] = {0x191919, 0xE9852E, 0x383A45, 0xCBD4D9, 0x878D96,
+                                    0x876354, 0xD77832, 0xD79940, 0x9FAEBF};
+static_assert(std::size(kCoatItems) == coatCount && std::size(kCoatSwatches) == coatCount);
 constexpr const wchar_t* kFollowItems[] = {L"对准光标", L"在旁陪伴"};
 constexpr const wchar_t* kDotItems[] = {L"关闭", L"黑白圆点", L"红色激光"};
 constexpr const wchar_t* kTabLabels[] = {L"动作", L"精灵表", L"毛线球"};
@@ -214,7 +217,7 @@ struct Panel::Impl {
     ID2D1SolidColorBrush* bCell_ = nullptr;
     ID2D1SolidColorBrush* bSoft_ = nullptr;
     ID2D1SolidColorBrush* bShadow_ = nullptr;
-    ID2D1SolidColorBrush* bOrange_ = nullptr;
+    ID2D1SolidColorBrush* bSwatch_ = nullptr;
 
     // Stage geometry (logical units, multiplied by scale_ when drawn / hit-tested).
     float stageW_ = 600, stageH_ = 560;
@@ -519,7 +522,7 @@ struct Panel::Impl {
             for (int i = 0; i < count; ++i) SendMessageW(c, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(items[i]));
             return c;
         };
-        coatCombo_ = makeCombo(ID_COAT, kCoatItems, 5);
+        coatCombo_ = makeCombo(ID_COAT, kCoatItems, coatCount);
         followCombo_ = makeCombo(ID_FOLLOW, kFollowItems, 2);
         dotCombo_ = makeCombo(ID_DOT, kDotItems, 3);
 
@@ -568,7 +571,7 @@ struct Panel::Impl {
         place(section1_, 25, 93, 260, 20);
         const float rowCoat = 120, rowSize = 158, rowFollow = 196, rowDot = 234;
         place(coatLabel_, 25, rowCoat + 5, 80, 20);
-        place(coatCombo_, 108, rowCoat + 2, 212, 200);
+        place(coatCombo_, 108, rowCoat + 2, 212, 260);
         place(sizeLabel_, 25, rowSize + 5, 80, 20);
         place(sizeSlider_, 108, rowSize - 1, 154, 30);
         place(valueSize_, 266, rowSize + 5, 54, 20);
@@ -614,7 +617,7 @@ struct Panel::Impl {
 
     void syncControls() {
         if (!coatCombo_) return;
-        SendMessageW(coatCombo_, CB_SETCURSEL, static_cast<WPARAM>(clampInt(settings_.coat, 0, 4)), 0);
+        SendMessageW(coatCombo_, CB_SETCURSEL, settings_.coat, 0);
         SendMessageW(followCombo_, CB_SETCURSEL, settings_.companion ? 1 : 0, 0);
         SendMessageW(dotCombo_, CB_SETCURSEL, static_cast<WPARAM>(clampInt(settings_.dot, 0, 2)), 0);
         SendMessageW(sizeSlider_, TBM_SETPOS, TRUE, static_cast<LPARAM>(clampInt(settings_.size, 60, 160)));
@@ -644,7 +647,7 @@ struct Panel::Impl {
         case ID_COAT: {
             if (code != CBN_SELCHANGE) break;
             int sel = static_cast<int>(SendMessageW(coatCombo_, CB_GETCURSEL, 0, 0));
-            if (sel >= 0 && sel < 5 && settings_.coat != sel) {
+            if (sel >= 0 && sel < coatCount && settings_.coat != sel) {
                 settings_.coat = sel;
                 if (stage_) InvalidateRect(stage_, nullptr, FALSE);
                 if (changed_) changed_();
@@ -887,7 +890,7 @@ struct Panel::Impl {
 
     void releaseBrushes() {
         ID2D1SolidColorBrush** brushes[] = {&bInk_, &bText_, &bPaper_, &bDim_, &bLine_, &bAmber_, &bAmberHover_,
-                                            &bAmberDark_, &bAmberLight_, &bWhite_, &bCell_, &bSoft_, &bShadow_, &bOrange_};
+                                            &bAmberDark_, &bAmberLight_, &bWhite_, &bCell_, &bSoft_, &bShadow_, &bSwatch_};
         for (ID2D1SolidColorBrush** b : brushes) {
             if (*b) { (*b)->Release(); *b = nullptr; }
         }
@@ -908,7 +911,7 @@ struct Panel::Impl {
         bCell_ = makeBrush(kCell);
         bSoft_ = makeBrush(kSoft);
         bShadow_ = makeBrush(kShadow);
-        bOrange_ = makeBrush(kOrange);
+        bSwatch_ = makeBrush(kCoatSwatches[0]);
     }
 
     void discardTarget() {
@@ -1090,7 +1093,7 @@ struct Panel::Impl {
             tabs_[i] = R{16 + 3 + i * 80.0f, 16, 78, 30};
             addHit(tabs_[i], HitTabBase + i);
         }
-        coatToggle_ = R{W - 16 - 94, 15, 94, 32};
+        coatToggle_ = R{W - 16 - 110, 15, 110, 32};
         addHit(coatToggle_, HitCoatToggle);
 
         if (mode_ == 0) {
@@ -1311,8 +1314,10 @@ struct Panel::Impl {
         const bool hover = hover_ == HitCoatToggle;
         fillRound(coatToggle_, 16, hover ? bWhite_ : bPaper_);
         strokeRound(coatToggle_, 16, hover ? bAmber_ : bLine_, 1.0f);
-        fillCircle(coatToggle_.x + 18, coatToggle_.y + 16, 4.5f, settings_.coat == 0 ? bOrange_ : bInk_);
-        std::wstring_view label = settings_.coat == 0 ? L"橘猫" : L"黑猫";
+        const int next = (settings_.coat + 1) % coatCount;
+        bSwatch_->SetColor(D2D1::ColorF(kCoatSwatches[next]));
+        fillCircle(coatToggle_.x + 18, coatToggle_.y + 16, 4.5f, bSwatch_);
+        std::wstring_view label = kCoatItems[next];
         drawText(label, fPillBold_, R{coatToggle_.x + 27, coatToggle_.y, coatToggle_.w - 34, coatToggle_.h}, bInk_, DWRITE_TEXT_ALIGNMENT_LEADING);
     }
 
@@ -1331,7 +1336,7 @@ struct Panel::Impl {
                                             : (frames > 1 ? static_cast<double>(frame) / (frames - 1) : 0.0);
         CatPose pose = CatAnimations::evaluate(clip, progress, yaw_, clock_);
         RenderOptions opts{};
-        opts.coat = static_cast<CatCoat>(clampInt(settings_.coat, 0, 4));
+        opts.coat = static_cast<CatCoat>(settings_.coat);
         opts.showBones = showBones_;
         opts.showShadow = true;
         opts.showPlatform = true;
@@ -1411,7 +1416,7 @@ struct Panel::Impl {
                     const double yaw = -pi / 4;
                     CatPose pose = CatAnimations::evaluate(clip, p, yaw, 0.0);
                     RenderOptions opts{};
-                    opts.coat = static_cast<CatCoat>(clampInt(settings_.coat, 0, 4));
+                    opts.coat = static_cast<CatCoat>(settings_.coat);
                     opts.showShadow = true;
                     opts.showPlatform = false;
                     opts.showBones = false;
@@ -1434,7 +1439,7 @@ struct Panel::Impl {
                 const double yaw = -pi / 4;
                 CatPose pose = CatAnimations::evaluate(clip, p, yaw, 0.0);
                 RenderOptions opts{};
-                opts.coat = static_cast<CatCoat>(clampInt(settings_.coat, 0, 4));
+                opts.coat = static_cast<CatCoat>(settings_.coat);
                 opts.showShadow = true;
                 opts.showPlatform = false;
                 opts.showBones = false;
@@ -1619,12 +1624,9 @@ struct Panel::Impl {
             return;
         }
         if (hit == HitCoatToggle) {
-            int old = settings_.coat;
-            settings_.coat = (settings_.coat == 0) ? 1 : 0;
-            if (settings_.coat != old) {
-                if (coatCombo_) SendMessageW(coatCombo_, CB_SETCURSEL, static_cast<WPARAM>(clampInt(settings_.coat, 0, 4)), 0);
-                if (changed_) changed_();
-            }
+            settings_.coat = (settings_.coat + 1) % coatCount;
+            if (coatCombo_) SendMessageW(coatCombo_, CB_SETCURSEL, settings_.coat, 0);
+            if (changed_) changed_();
             if (stage_) InvalidateRect(stage_, nullptr, FALSE);
             return;
         }

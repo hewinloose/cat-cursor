@@ -11,9 +11,14 @@ static Palette palette(CatCoat coat){
         {rgb(0xee8e35),rgb(0xb4520f),rgb(0xfff3d6),rgb(0x4a1f06),rgb(0x1d0d04),{255,255,255},{190,92,20},rgb(0xc55f14),rgb(0x6b1420),rgb(0xf6f6f3)},
         {rgb(0x101116),rgb(0x4d505c),rgb(0xeab73c),rgb(0xeab73c),{},{255,255,255},{72,74,84},{},rgb(0xa32a38),rgb(0xf6f6f3)},
         {rgb(0xf7f5f0),rgb(0xcbc7be),rgb(0x285b8e),rgb(0x3d3a35),rgb(0x162e47),{70,70,74},{205,202,196},{},rgb(0xb84a5a),rgb(0xdcdad4)},
-        {rgb(0x888d96),rgb(0x5e636c),rgb(0xfaf6e6),rgb(0x2a2d33),rgb(0x1b1e22),{255,255,255},{92,96,106},rgb(0x4e535e),rgb(0x8f2d3a),rgb(0xf6f6f3)}
+        {rgb(0x888d96),rgb(0x5e636c),rgb(0xfaf6e6),rgb(0x2a2d33),rgb(0x1b1e22),{255,255,255},{92,96,106},rgb(0x4e535e),rgb(0x8f2d3a),rgb(0xf6f6f3)},
+        {rgb(0xfffaf3),rgb(0xb39c92),rgb(0x89ddff),rgb(0x291e27),rgb(0x154377),{255,255,255},{80,55,49},{},rgb(0x963748),rgb(0xe2d9d2)},
+        {rgb(0xfffaf1),rgb(0xb69b86),rgb(0xffda82),rgb(0x643e28),rgb(0x221f24),{255,255,255},{98,65,50},{},rgb(0x973844),rgb(0xe5dacf)},
+        {rgb(0xffefd3),rgb(0xb47232),rgb(0x327056),rgb(0x492813),rgb(0x18291e),{255,251,222},{112,66,32},{},rgb(0x912b36),rgb(0xfff7ea)},
+        {rgb(0xf7faff),rgb(0x8995a5),rgb(0x29867d),rgb(0x283042),rgb(0x142931),{255,255,255},{70,81,98},{},rgb(0x9a374b),rgb(0xe0e5eb)}
     };
-    return colors[std::clamp(int(coat),0,4)];
+    static_assert(std::size(colors)==coatCount);
+    return colors[std::clamp(int(coat),0,coatCount-1)];
 }
 static Path contour(Canvas& c,const std::vector<std::vector<double>>& loops){
     c.begin();
@@ -161,7 +166,8 @@ void drawCat(ID2D1RenderTarget* target,D2D1_RECT_F rect,const CatPose& raw,doubl
     if(hi)w.buildEllipsoids(rig,pose,true);
     w.projectSupports(step);w.evaluateSDF(eff,step,rig,pose);
     if(opt.stickerOutlineScale>.01)c.fill(contour(c,w.marchingSquares(w.mergedSDF,float(outline*opt.stickerOutlineScale),6)),pal.sticker);
-    auto fur=contour(c,w.marchingSquares(w.mergedSDF,0,1));c.fill(fur,pal.fur);
+    auto fur=contour(c,w.marchingSquares(w.mergedSDF,0,1));
+    if(opt.coat<CatCoat::ragdoll || !fillPattern(target,fur,w,rig,pal.fur,opt.coat,eff))c.fill(fur,pal.fur);
     if(pal.stripe||opt.coat==CatCoat::tuxedo){
         c.clip(fur);drawMarkings(c,w,rig,pose,pal,opt.coat,hi);c.unclip();
     }

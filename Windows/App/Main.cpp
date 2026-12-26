@@ -204,6 +204,10 @@ public:
 };
 static int launch(int argc,wchar_t** argv){
     std::wstring_view cmd=argc>1?argv[1]:L"";
+    if(cmd==L"--render-coat-sheet"){
+        if(argc!=3)return 2;
+        exportCoats(argv[2]);return 0;
+    }
     if(cmd==L"--render-qa-sheet"||cmd==L"--render-ear-sheet"){
         if(argc!=3)return 2;
         exportSheet(argv[2],cmd==L"--render-ear-sheet");return 0;

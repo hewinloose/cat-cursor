@@ -55,6 +55,7 @@ public:
 void drawFace(Canvas&,const RigWorkspace&,const SolvedCatRig&,const CatPose&,const Palette&,double effScale,bool hi);
 void drawFX(Canvas&,const SolvedCatRig&,const CatPose&,bool front,const Bounds& viewBounds);
 void drawBones(Canvas&,const SolvedCatRig&,double scale);
+bool fillPattern(ID2D1RenderTarget*,const Path&,const RigWorkspace&,const SolvedCatRig&,Color base,CatCoat,double scale);
 void drawMarkings(Canvas&,RigWorkspace&,const SolvedCatRig&,const CatPose&,const Palette&,CatCoat,bool hi);
 void drawDepthRim(Canvas&,RigWorkspace&,const SolvedCatRig&,Color rimColor,double effScale);
 }

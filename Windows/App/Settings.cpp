@@ -24,7 +24,7 @@ namespace cat {
 namespace {
 
 constexpr int clampInt(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
-int clampCoat(int v) { return clampInt(v, 0, 4); }
+int clampCoat(int v) { return clampInt(v, 0, coatCount - 1); }
 int clampSize(int v) { return clampInt(v, 60, 160); }
 int clampDot(int v) { return clampInt(v, 0, 2); }
 int clampVolume(int v) { return clampInt(v, 0, 100); }

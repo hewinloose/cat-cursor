@@ -45,12 +45,12 @@ try {
     $app = @($objects.Values)
     & $compiler -static -municode -mwindows -s @app "$work\resources.o" @libs -o "$work\CatCursor.exe"
     if ($LASTEXITCODE) { throw 'Application link failed.' }
-    foreach ($command in '--render-qa-sheet preview.png','--render-ear-sheet ear-views.png','--verify-audio') {
+    foreach ($command in '--render-qa-sheet preview.png','--render-ear-sheet ear-views.png','--render-coat-sheet coats.png','--verify-audio') {
         $check = Start-Process "$work\CatCursor.exe" -WorkingDirectory $work -ArgumentList $command -Wait -PassThru
         if ($check.ExitCode -eq 3) { Write-Warning 'Not all MP3 files decoded. Check Windows Media Feature Pack.' }
         elseif ($check.ExitCode) { throw "Native check failed: $command ($($check.ExitCode))" }
     }
-    foreach ($file in 'CatCursor.exe','preview.png','ear-views.png') {
+    foreach ($file in 'CatCursor.exe','preview.png','ear-views.png','coats.png') {
         Copy-Item "$work\$file" "$out\$file" -Force
     }
     Write-Host "Built $out\CatCursor.exe"

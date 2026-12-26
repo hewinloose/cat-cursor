@@ -45,6 +45,27 @@ void Bitmap::save(const wchar_t* path){
     ComPtr<IWICBitmapSource> src;check(WICConvertBitmapSource(fmt,image.Get(),&src));
     check(frame->WriteSource(src.Get(),nullptr));check(frame->Commit());check(encoder->Commit());
 }
+// Keep the original action and ear sheets stable for pixel regression checks.
+void exportCoats(const wchar_t* path){
+    struct View { CatClip clip; double progress,yaw; };
+    constexpr View views[]={{CatClip::idle,.08,0},{CatClip::walk,.3,-53},
+        {CatClip::rightPaw,.39,40},{CatClip::idle,.08,145},
+        {CatClip::sleep,.41,-70},{CatClip::roll,.44,35}};
+    constexpr int cell=320;
+    Bitmap bitmap;
+    auto target=bitmap.begin(coatCount*cell,int(std::size(views))*cell);
+    int row=0;
+    for(auto view:views){
+        double yaw=view.yaw*deg;
+        auto pose=CatAnimations::evaluate(view.clip,view.progress,yaw);
+        for(int i=0;i<coatCount;++i){
+            float x=float(i*cell),y=float(row*cell);
+            drawCat(target,D2D1::RectF(x,y,x+cell,y+cell),pose,yaw,127,{CatCoat(i)});
+        }
+        ++row;
+    }
+    bitmap.end();bitmap.save(path);
+}
 void exportSheet(const wchar_t* path,bool ears){
     Bitmap bitmap;int cols=ears?5:6,rows=ears?3:4,cell=ears?512:300;
     auto target=bitmap.begin(cols*cell,rows*cell);

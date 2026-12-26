@@ -26,4 +26,5 @@ public:
     void save(const wchar_t* path);
 };
 void exportSheet(const wchar_t* path,bool ears);
+void exportCoats(const wchar_t* path);
 }

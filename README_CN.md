@@ -50,6 +50,8 @@
 | [Windows 10/11 x64](Windows/README.md) | `powershell -NoProfile -ExecutionPolicy Bypass -File .\Windows\build.ps1` | `build\windows\CatCursor.exe` |
 | [macOS 14+](macOS/) | `./macOS/scripts/build-app.sh` | `build/CatCursor.app` |
 
+Windows 版在原有五款毛色之外新增布偶猫、三花猫、金渐层猫和银渐层猫，共九款。macOS 版保留原有五款。
+
 下方的功能演示、快捷键、安装包和开发说明针对 macOS 版。
 
 ## macOS 核心特性

@@ -50,6 +50,8 @@ Run these commands from the repository root. Both apps use the 14 recordings in 
 | [Windows 10/11 x64](Windows/README.md) | `powershell -NoProfile -ExecutionPolicy Bypass -File .\Windows\build.ps1` | `build\windows\CatCursor.exe` |
 | [macOS 14+](macOS/) | `./macOS/scripts/build-app.sh` | `build/CatCursor.app` |
 
+Windows offers nine coats: the original five plus Ragdoll, Calico, Golden Shaded and Silver Shaded. The macOS version retains the original five.
+
 The demos, shortcuts, downloads, and development notes below describe the macOS app.
 
 ## macOS Highlights
