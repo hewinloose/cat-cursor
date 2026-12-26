@@ -102,12 +102,12 @@ namespace CatCursor
                 nextVolume=now+.17;
                 if (volume.Changed(now)) pet.VolumeChanged();
             }
-            pet.Step(p,scale,dt,Screen.FromPoint(p).Bounds);
+            pet.Step(p,scale,dpi,dt,Screen.FromPoint(p).Bounds);
             sound.Update(pet.Current);
             frames.Interval=pet.Current==Clip.Sleep ? 45 : 15;
             var origin=new Point((int)Math.Round(pet.X),(int)Math.Round(pet.Y));
             cat.PaintAt(origin,scale,202,158,126,g=>{
-                new CatArt(g,prefs.Coat).Draw(pet.Current,pet.Phase,pet.Yaw,now,false,pet.Sit,pet.Drowsy,pet.Gaze,pet.Lean);
+                new CatArt(g,prefs.Coat).Draw(pet.Current,pet.Phase,pet.Yaw,now,false,pet.Sit,pet.Drowsy,pet.Gaze,pet.Lean,pet.VoicePhase);
             });
             if (prefs.Dot==0) dot.Hide();
             else if (!dot.Visible || p!=lastPointer)

@@ -225,7 +225,6 @@ namespace CatCursor
         }
         void Effects()
         {
-            if (clip == Clip.Meow && mouth > .1) Text("MEOW!", head.X-18, head.Y-49+Sin(q*14), 14 + 4*mouth, Ink, -9);
             if (clip == Clip.Sleep)
                 for (int i = 0; i < 3; i++)
                 {
@@ -262,11 +261,12 @@ namespace CatCursor
             }
             Oval(Gold, head, 3, 3); Oval(Color.White, chest, 2.4, 2.4);
         }
-        public void Draw(Clip animation, double phase, double angle, double clock, bool bones = false, double sitting = -1, double sleepy = 0, double gaze = 0, double lean = 0)
+        public void Draw(Clip animation, double phase, double angle, double clock, bool bones = false, double sitting = -1, double sleepy = 0, double gaze = 0, double lean = 0, double voicePhase = 1)
         {
             clip = animation; q = phase; time = clock; drowsy = sleepy;
             sit = sitting < 0 ? (clip == Clip.Sit || clip == Clip.Loading ? 1 : 0) : sitting;
             Pose(angle, gaze, lean);
+            if (voicePhase < 1) mouth = Math.Max(mouth, S(.04,.2,voicePhase) * S(.83,.6,voicePhase));
             var state = g.Save();
             g.SmoothingMode = SmoothingMode.AntiAlias;
             for (int i=0;i<4;i++) Oval(Color.FromArgb(13,Color.Black),P(0,0), 23+i*3, 5+i*1.7);
@@ -288,6 +288,7 @@ namespace CatCursor
             if (bones) Skeleton();
             Effects();
             g.Restore(state);
+            if (mouth > .1) Text("MEOW!", head.X-18, head.Y-49+Sin(q*14), 14 + 4*mouth, Ink, -9);
         }
     }
 }

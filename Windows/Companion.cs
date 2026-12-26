@@ -71,6 +71,8 @@ namespace CatCursor
         readonly Preferences prefs;
         Point last, sleepAnchor, pressedAt, turn;
         double idle, age, cooldown, sinceTurn, tease, scrollHold, spinSpeed, rollAngle, speed;
+        double dragSpeed, voiceTime = 2;
+        public double VoicePhase { get { return voiceTime / Motion.Duration[(int)Clip.Meow]; } }
         int direction, reversals;
         bool held, sprint, manual, rolling;
         Clip? pending;
@@ -99,7 +101,7 @@ namespace CatCursor
                 case Clip.Purr: Sound("purr"); break;
                 case Clip.Meow: Sound("meow"); break;
                 case Clip.WakeUp: Sound("mew"); break;
-                case Clip.Drag: Sound("rub"); break;
+                case Clip.Drag: dragSpeed = 0; Sound("rub"); break;
             }
         }
         void Interrupt()
@@ -118,8 +120,14 @@ namespace CatCursor
         }
         public void VolumeChanged()
         {
-            if (prefs.ReactToVolume && !held && !manual && !rolling && !pending.HasValue && Current != Clip.Meow)
-                Play(Clip.Meow);
+            if (!prefs.ReactToVolume || Current == Clip.Meow || VoicePhase < 1) return;
+            if (held || manual || rolling || pending.HasValue || tease > 0)
+            {
+                // Keep the current interaction alive; layer the vocal expression over its pose.
+                voiceTime = 0;
+                Sound("meow");
+            }
+            else Play(Clip.Meow);
         }
         public void Click(Clip paw, Point p, double scale)
         {
@@ -153,7 +161,7 @@ namespace CatCursor
             if (Math.Abs(dx) < 2 * scale) return;
             int dir = Math.Sign(dx);
             if (direction == 0) direction = dir;
-            double span = Math.Abs(p.X - turn.X) / scale;
+            double span = Math.Abs(last.X - turn.X) / scale;
             if (dir == direction || span < 12) return;
             direction = dir; turn = last;
             double rate = span / Math.Max(.03, sinceTurn);
@@ -164,19 +172,25 @@ namespace CatCursor
             else tease = .32;
             if (manual) reversals = 0;
         }
-        public void Step(Point p, double scale, double dt, Rectangle screen)
+        public void Step(Point p, double scale, double dpi, double dt, Rectangle screen)
         {
             dt = Motion.Clamp(dt, .001, .08);
-            age += dt;
+            voiceTime += dt;
             bool asleep = Current == Clip.Sleep || Current == Clip.LieDown;
-            if (asleep && Motion.Length(p.X - sleepAnchor.X, p.Y - sleepAnchor.Y) < 8.5 * scale) p = sleepAnchor;
-            double travel = Motion.Length(p.X - last.X, p.Y - last.Y) / scale;
+            if (asleep && Motion.Length(p.X - sleepAnchor.X, p.Y - sleepAnchor.Y) < 8.5 * dpi) p = sleepAnchor;
+            double travel = Motion.Length(p.X - last.X, p.Y - last.Y) / dpi;
+            if (Current == Clip.Drag && held && !manual)
+            {
+                dragSpeed += (travel / dt - dragSpeed) * (1 - Math.Exp(-14 * dt));
+                age += dt * (travel > .35 ? Motion.Clamp(dragSpeed / 260, .75, 2) : .18);
+            }
+            else age += dt;
             idle = travel > 0 ? 0 : idle + dt;
             if (asleep && (travel > 0 || (!manual && !prefs.Rest)))
             {
                 manual = false; Change(Clip.WakeUp);
             }
-            Gesture(p, dt, scale);
+            Gesture(p, dt, dpi);
             last = p;
             if (held && Motion.Length(p.X - pressedAt.X, p.Y - pressedAt.Y) > 6 * scale && Current != Clip.Drag)
             {
@@ -209,7 +223,8 @@ namespace CatCursor
             double ty = p.Y + scale * ((prefs.Companion ? 32 : 0) - reach * .375 * Math.Cos(Yaw));
             tx = Motion.Clamp(tx, screen.Left + 31 * scale, screen.Right - 31 * scale);
             ty = Motion.Clamp(ty, screen.Top + 82 * scale, screen.Bottom - 16 * scale);
-            if (tease > 0 && (tease -= dt) <= 0) { pending = Clip.BothPaws; rushTime = 0; }
+            if (!prefs.Shake) tease = 0;
+            if (tease > 0 && idle >= tease) { tease = 0; pending = Clip.BothPaws; rushTime = 0; }
             double gain = pending.HasValue ? 24 : Current == Clip.Drag ? 32 : resting ? 10 : 8;
             double k = tease > 0 ? 0 : 1 - Math.Exp(-dt * gain);
             double gap = Motion.Length(tx - X, ty - Y) / scale;
