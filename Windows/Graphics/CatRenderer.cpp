@@ -15,7 +15,10 @@ static Palette palette(CatCoat coat){
         {rgb(0xfffaf3),rgb(0xb39c92),rgb(0x89ddff),rgb(0x291e27),rgb(0x154377),{255,255,255},{80,55,49},{},rgb(0x963748),rgb(0xe2d9d2)},
         {rgb(0xfffaf1),rgb(0xb69b86),rgb(0xffda82),rgb(0x643e28),rgb(0x221f24),{255,255,255},{98,65,50},{},rgb(0x973844),rgb(0xe5dacf)},
         {rgb(0xffefd3),rgb(0xb47232),rgb(0x327056),rgb(0x492813),rgb(0x18291e),{255,251,222},{112,66,32},{},rgb(0x912b36),rgb(0xfff7ea)},
-        {rgb(0xf7faff),rgb(0x8995a5),rgb(0x29867d),rgb(0x283042),rgb(0x142931),{255,255,255},{70,81,98},{},rgb(0x9a374b),rgb(0xe0e5eb)}
+        {rgb(0xf7faff),rgb(0x8995a5),rgb(0x29867d),rgb(0x283042),rgb(0x142931),{255,255,255},{70,81,98},{},rgb(0x9a374b),rgb(0xe0e5eb)},
+        {rgb(0xffedd2),rgb(0x62413b),rgb(0x7cdeff),rgb(0x99dcfa),rgb(0x102944),{235,250,255},{69,49,49},{},rgb(0xf1a4a5),rgb(0xe9ddd4)},
+        {rgb(0xe68a43),rgb(0x723c2d),rgb(0xd0ef83),rgb(0x371e21),rgb(0x292423),{255,232,180},{86,38,24},{},rgb(0x752940),rgb(0xffead8)},
+        {rgb(0x494c59),rgb(0x20202a),rgb(0xbdee76),rgb(0xbfee88),rgb(0x15161a),{205,216,238},{27,27,37},rgb(0x101016),rgb(0xec969e),rgb(0xd8dbe4)}
     };
     static_assert(std::size(colors)==coatCount);
     return colors[std::clamp(int(coat),0,coatCount-1)];

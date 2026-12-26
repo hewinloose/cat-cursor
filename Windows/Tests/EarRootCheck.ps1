@@ -3,14 +3,18 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $image = [System.Drawing.Bitmap]::new($Sheet)
 try {
-    # exportCoats: first row, idle at 0 degrees, 127 px/unit in 320 px cells.
+    # exportCoats: first row, idle at 0 degrees, 320 px cells.
+    if ($image.Width -ne 12*320 -or $image.Height -ne 6*320) { throw 'Expected 12 coats and 6 views' }
     # A missed ear-to-skull weld exposes the pale base even at full opacity.
     $failures = @()
-    foreach ($coat in 5..8) {
+    $checked = 0
+    foreach ($coat in 5..11) {
         foreach ($edge in 117,204) {
+            ++$checked
             $x = 320 * $coat + $edge
             $levels = foreach ($y in 129..136) {
                 $c = $image.GetPixel($x,$y)
+                if ($c.A -ne 255) { throw "Transparent ear root: coat $coat at $edge,$y" }
                 ([int]$c.R + $c.G + $c.B) / 3.0
             }
             $peak = ($levels | Measure-Object -Maximum).Maximum
@@ -20,7 +24,21 @@ try {
         }
     }
     if ($failures.Count) { throw "Pale ear root gaps: $($failures -join ', ')" }
-    Write-Host 'OK: 8 patterned ear roots'
+    Write-Host "OK: $checked patterned ear roots"
+
+    # Color signatures on the frontal idle pose, away from antialiased edges.
+    function Fur([int]$coat, [int]$x, [int]$y) { $image.GetPixel(320*$coat+$x,$y) }
+    if ((Fur 9 160 155).R -gt 100 -or (Fur 9 160 200).R -lt 215 -or (Fur 9 180 228).R -gt 110) {
+        throw 'Siamese needs a dark mask and paws against a cream chest'
+    }
+    $ruddy = Fur 10 160 155
+    if ($ruddy.R -lt 185 -or $ruddy.G -ge $ruddy.R-45 -or $ruddy.B -ge $ruddy.G-35) {
+        throw 'Missing ruddy Abyssinian face'
+    }
+    if ((Fur 11 160 135).R -gt 32 -or (Fur 11 160 155).R -notin 50..95) {
+        throw 'Missing black tabby stripe on charcoal fur'
+    }
+    Write-Host 'OK: Siamese, Abyssinian and black tabby markings'
 } finally {
     $image.Dispose()
 }

@@ -46,6 +46,11 @@ struct Pattern {
         auto tip=gold?rgb(0x885127):rgb(0x455064);
         return blend(blend(base,mid,ramp(.04,.62,amount)),tip,ramp(.55,1.1,amount));
     }
+    // Ticked coat: increase the dark guard hair contribution along the spine.
+    Color ruddy(double amount) const {
+        auto warm=blend(rgb(0xffc175),base,ramp(-.7,.25,amount));
+        return blend(warm,rgb(0x672f21),ramp(.14,1.22,amount));
+    }
     Color head(Vec3 p,int part) const {
         auto d=p-rig.head;
         double x=hx.dot(d),y=hy.dot(d),z=hz.dot(d);
@@ -66,6 +71,24 @@ struct Pattern {
             double ink=ramp(-.04,.04,split-width)*ramp(-.34,-.25,y-.12*z);
             return blend(blend(base,ginger,orange),black,ink);
         }
+        double cheek=std::abs(x);
+        if(coat==CatCoat::siamese){
+            // Seal points: one soft mask across both eyes, never on the occiput.
+            double mask=ramp(.20,.72,z)*(1-ramp(.38,.9,x*x+1.45*(y+.13)*(y+.13)));
+            double ears=ramp(.54,1.15,y+.26*cheek);
+            double point=std::max(mask,ears);
+            return blend(blend(base,rgb(0xba9074),ramp(.02,.58,point)),rgb(0x422c2b),ramp(.32,1.,point));
+        }
+        double muzzle=ramp(.52,.83,z)*ramp(.04,-.32,y+.42*cheek);
+        if(coat==CatCoat::abyssinian){
+            double brow=ramp(.36,.93,z)*ramp(.04,.25,y)*ramp(.7,.38,y)*ramp(.20,.03,std::abs(cheek-.45));
+            auto fur=ruddy(.22+.46*y+.25*cheek-.22*z);
+            return blend(fur,rgb(0xffdb9e),std::max(muzzle,.76*brow));
+        }
+        if(coat==CatCoat::blackTabby){
+            auto fur=blend(base,rgb(0x22222a),ramp(.38,1.27,y+.2*cheek));
+            return blend(fur,rgb(0x858591),muzzle);
+        }
         double crown=.41+.47*y+.14*std::abs(x)-.18*z;
         return shade(crown+(.98-crown)*ramp(.69,1.8,y));
     }
@@ -82,6 +105,12 @@ struct Pattern {
             double black=std::max(patch(-.51,.4,-1.23,.85),patch(.42,.76,.65,.91));
             return blend(blend(base,rgb(0xeb8836),orange),rgb(0x302d32),black);
         }
+        if(coat==CatCoat::siamese)return blend(base,rgb(0xc99f7d),ramp(-.18,1.32,y-.25*z));
+        if(coat==CatCoat::abyssinian){
+            double spine=ramp(.43,.04,std::abs(x))*ramp(.37,.9,y);
+            return ruddy(.72*y+.58*spine-.12*z);
+        }
+        if(coat==CatCoat::blackTabby)return blend(base,rgb(0x2c2d36),ramp(.02,1.16,y));
         return shade(.45+.5*y-.08*z);
     }
     Color sample(int part,int index,Vec3 p) const {
@@ -91,6 +120,9 @@ struct Pattern {
             double u=(index-tailStart)*tailStep;
             if(coat==CatCoat::calico)return u<.3||u>.68?rgb(0x302d32):rgb(0xeb8836);
             if(coat==CatCoat::ragdoll)return blend(rgb(0xac8873),rgb(0x50372f),ramp(0,.86,u));
+            if(coat==CatCoat::siamese)return blend(rgb(0x886355),rgb(0x382324),ramp(0,.55,u));
+            if(coat==CatCoat::abyssinian)return blend(rgb(0xa64b25),rgb(0x302026),ramp(.48,.93,u));
+            if(coat==CatCoat::blackTabby)return base;
             return shade(.58+.48*ramp(.22,.95,u));
         }
         const SolvedLeg* legs[]={&rig.legFL,&rig.legFR,&rig.legBL,&rig.legBR};
@@ -101,6 +133,9 @@ struct Pattern {
             return blend(base,part==2?rgb(0xeb8836):rgb(0x302d32),ramp(14,16,height));
         }
         if(coat==CatCoat::ragdoll)return blend(base,rgb(0xc8a58d),ramp(7,13,height)*(1-ramp(13,22,height)));
+        if(coat==CatCoat::siamese)return blend(rgb(0x49302e),base,ramp(6,21,height));
+        if(coat==CatCoat::abyssinian)return blend(rgb(0x853d22),base,ramp(3,11,height));
+        if(coat==CatCoat::blackTabby)return blend(rgb(0x2a2932),base,ramp(4,10,height));
         return shade(.42*ramp(5,23,height));
     }
 };

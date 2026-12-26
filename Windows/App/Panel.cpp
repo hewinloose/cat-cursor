@@ -85,9 +85,11 @@ constexpr float kWindowW = 980.0f, kWindowH = 680.0f;
 constexpr float kMinWindowW = 900.0f, kMinWindowH = 620.0f;
 
 constexpr const wchar_t* kCoatItems[] = {L"黑猫", L"橘猫", L"礼服", L"雪白", L"虎斑",
-                                         L"布偶猫", L"三花猫", L"金渐层猫", L"银渐层猫"};
+                                         L"布偶猫", L"三花猫", L"金渐层猫", L"银渐层猫",
+                                         L"暹罗猫", L"阿比猫", L"黑色虎斑猫"};
 constexpr UINT32 kCoatSwatches[] = {0x191919, 0xE9852E, 0x383A45, 0xCBD4D9, 0x878D96,
-                                    0x876354, 0xD77832, 0xD79940, 0x9FAEBF};
+                                    0x876354, 0xD77832, 0xD79940, 0x9FAEBF,
+                                    0x594038, 0xBF602D, 0x454653};
 static_assert(std::size(kCoatItems) == coatCount && std::size(kCoatSwatches) == coatCount);
 constexpr const wchar_t* kFollowItems[] = {L"对准光标", L"在旁陪伴"};
 constexpr const wchar_t* kDotItems[] = {L"关闭", L"黑白圆点", L"红色激光"};
@@ -571,7 +573,7 @@ struct Panel::Impl {
         place(section1_, 25, 93, 260, 20);
         const float rowCoat = 120, rowSize = 158, rowFollow = 196, rowDot = 234;
         place(coatLabel_, 25, rowCoat + 5, 80, 20);
-        place(coatCombo_, 108, rowCoat + 2, 212, 260);
+        place(coatCombo_, 108, rowCoat + 2, 212, 350);
         place(sizeLabel_, 25, rowSize + 5, 80, 20);
         place(sizeSlider_, 108, rowSize - 1, 154, 30);
         place(valueSize_, 266, rowSize + 5, 54, 20);

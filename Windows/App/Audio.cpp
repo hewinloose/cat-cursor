@@ -949,6 +949,9 @@ float Audio::Impl::coatRate() const noexcept {
     case CatCoat::calico: return 1.05f;
     case CatCoat::goldenShaded: return 0.94f;
     case CatCoat::silverShaded: return 0.98f;
+    case CatCoat::siamese: return 1.03f;
+    case CatCoat::abyssinian: return 1.01f;
+    case CatCoat::blackTabby: return 0.97f;
     }
     return 1.0f;
 }

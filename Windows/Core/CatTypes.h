@@ -8,8 +8,11 @@ namespace cat {
 inline constexpr double pi=std::numbers::pi, deg=pi/180.0, tau=2*pi;
 enum class CatClip { idle, walk, run, sit, loading, lieDown, sleep, wakeUp, leftPaw, rightPaw, bothPaws, drag, spinAndFall, purrAndTurn, stretch, meow, roll };
 // Stored as integers in settings.ini. Append new coats without renumbering old ones.
-enum class CatCoat { black, orange, tuxedo, white, gray, ragdoll, calico, goldenShaded, silverShaded };
-inline constexpr int coatCount = int(CatCoat::silverShaded) + 1;
+enum class CatCoat {
+    black, orange, tuxedo, white, gray, ragdoll, calico, goldenShaded, silverShaded,
+    siamese, abyssinian, blackTabby
+};
+inline constexpr int coatCount = int(CatCoat::blackTabby) + 1;
 enum class CursorFollowMode { onPointer, companion };
 inline constexpr double duration(CatClip c) {
     constexpr double seconds[]={4,.72,.44,4,3.2,2.1,3.6,2.8,.42,.42,.52,.72,3.6,2.6,2.8,1.1,.64};
