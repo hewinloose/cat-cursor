@@ -170,9 +170,10 @@ void drawCat(ID2D1RenderTarget* target,D2D1_RECT_F rect,const CatPose& raw,doubl
     w.projectSupports(step);w.evaluateSDF(eff,step,rig,pose);
     if(opt.stickerOutlineScale>.01)c.fill(contour(c,w.marchingSquares(w.mergedSDF,float(outline*opt.stickerOutlineScale),6)),pal.sticker);
     auto fur=contour(c,w.marchingSquares(w.mergedSDF,0,1));
-    if(opt.coat<CatCoat::ragdoll || !fillPattern(target,fur,w,rig,pal.fur,opt.coat,eff))c.fill(fur,pal.fur);
-    if(pal.stripe||opt.coat==CatCoat::tuxedo){
-        c.clip(fur);drawMarkings(c,w,rig,pose,pal,opt.coat,hi);c.unclip();
+    const bool patterned=opt.coat==CatCoat::tuxedo || opt.coat>=CatCoat::ragdoll;
+    if(!patterned || !fillPattern(target,fur,w,rig,pal.fur,opt.coat,eff))c.fill(fur,pal.fur);
+    if(pal.stripe){
+        c.clip(fur);drawMarkings(c,w,rig,pose,pal,hi);c.unclip();
     }
     drawFace(c,w,rig,pose,pal,eff,hi);
     drawDepthRim(c,w,rig,pal.rim,eff);

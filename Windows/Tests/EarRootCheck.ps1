@@ -28,6 +28,14 @@ try {
 
     # Color signatures on the frontal idle pose, away from antialiased edges.
     function Fur([int]$coat, [int]$x, [int]$y) { $image.GetPixel(320*$coat+$x,$y) }
+    # Front legs hide the rear socks in idle; the cheek hides the bib in sleep (row 5).
+    if ((Fur 2 134 209).R -gt 90 -or (Fur 2 186 209).R -gt 90 -or (Fur 2 144 (4*320+206)).R -gt 90) {
+        throw 'Tuxedo markings showing through the front legs or sleeping face'
+    }
+    if ((Fur 2 160 200).R -lt 180 -or (Fur 2 136 235).R -lt 180 -or (Fur 2 184 235).R -lt 180) {
+        throw 'Missing visible tuxedo bib or front socks'
+    }
+    Write-Host 'OK: tuxedo bib and sock occlusion'
     if ((Fur 9 160 155).R -gt 100 -or (Fur 9 160 200).R -lt 215 -or (Fur 9 180 228).R -gt 110) {
         throw 'Siamese needs a dark mask and paws against a cream chest'
     }

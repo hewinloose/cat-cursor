@@ -1,6 +1,6 @@
 param(
     [string]$OutputDirectory = (Join-Path $PSScriptRoot '..\build\windows'),
-    [string]$Version = '1.0.6'
+    [string]$Version = '1.0.7'
 )
 $ErrorActionPreference = 'Stop'
  . "$PSScriptRoot\Version.ps1"

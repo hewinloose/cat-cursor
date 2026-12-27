@@ -54,13 +54,7 @@ static void band(Canvas& c,const RigWorkspace& w,auto sample,double hw,int steps
     }
     flush(false);
 }
-void drawMarkings(Canvas& c,RigWorkspace& w,const SolvedCatRig& r,const CatPose& p,const Palette& pal,CatCoat coat,bool hi){
-    if(coat==CatCoat::tuxedo){
-        auto white=rgba(.965,.965,.955);double dot=facing(r.headAxisZ);
-        if(dot>.05)c.ellipse(project(r.chest+r.headAxisZ.normalized()*8+Vec3{0,-3.5,0}),8.5*std::min(1.,dot*1.4),10.5,white);
-        for(auto& leg:{r.legFL,r.legFR,r.legBL,r.legBR})c.ellipse(project(leg.foot),4.4,3.6,white);
-        return;
-    }
+void drawMarkings(Canvas& c,RigWorkspace& w,const SolvedCatRig& r,const CatPose& p,const Palette& pal,bool hi){
     auto color=*pal.stripe;
     auto ring=[](Vec3 ctr,Vec3 t,Vec3 up,double rad,double arc){
         auto v=(up-t*up.dot(t)).normalized({0,1,0}),o=t.cross(v);

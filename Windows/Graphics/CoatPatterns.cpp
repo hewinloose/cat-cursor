@@ -7,6 +7,8 @@ namespace {
 using namespace CatRigSpec;
 using Rig = RigWorkspace;
 
+// Keep the socks distinct from the almost-white sticker outline.
+const Color tuxedoWhite=rgb(0xdedfe0);
 double ramp(double a,double b,double x){
     double t=std::clamp((x-a)/(b-a),0.,1.);
     return t*t*(3-2*t);
@@ -93,6 +95,13 @@ struct Pattern {
         return shade(crown+(.98-crown)*ramp(.69,1.8,y));
     }
     Color body(Vec3 p) const {
+        if(coat==CatCoat::tuxedo){
+            // Anchor the bib to the front of the chest, independent of head turns.
+            auto d=p-rig.chest;
+            double x=d.dot(side)/8.5,y=(d.dot(rig.frame.dir({0,1,0}))+3.5)/11.5;
+            double front=ramp(3,9,d.dot(rig.frame.dir({0,0,1})));
+            return blend(base,tuxedoWhite,front*ramp(1.14,.86,x*x+y*y));
+        }
         auto d=p-rig.spine;
         double x=d.dot(side)/16,y=d.dot(rig.back)/16,z=d.dot(along)/std::max(12.,rig.spineLen*.5);
         if(coat==CatCoat::ragdoll)return blend(base,rgb(0xc4a28c),ramp(-.25,.9,y-.22*z));
@@ -114,6 +123,7 @@ struct Pattern {
         return shade(.45+.5*y-.08*z);
     }
     Color sample(int part,int index,Vec3 p) const {
+        if(coat==CatCoat::tuxedo && part>=Rig::partTail)return base;
         if(part>=Rig::partSkull)return head(p,part);
         if(part==Rig::partBody)return body(p);
         if(part==Rig::partTail){
@@ -128,6 +138,7 @@ struct Pattern {
         const SolvedLeg* legs[]={&rig.legFL,&rig.legFR,&rig.legBL,&rig.legBR};
         auto& leg=*legs[part-1];
         double height=(p-leg.foot).length();
+        if(coat==CatCoat::tuxedo)return blend(tuxedoWhite,base,ramp(7.2,9,height));
         if(coat==CatCoat::calico){
             if(part==1||part==4)return base;
             return blend(base,part==2?rgb(0xeb8836):rgb(0x302d32),ramp(14,16,height));
