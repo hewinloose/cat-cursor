@@ -139,7 +139,6 @@ private:
     struct PendingClick {
         CatClip clip = CatClip::idle;
         float tapIntensity = 0.0f;
-        double elapsed = 0.0;
     };
 
     enum class PerchKind { none, dwell, walkingToPerch, settled };

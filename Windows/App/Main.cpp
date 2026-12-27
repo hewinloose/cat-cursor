@@ -201,22 +201,27 @@ class Desktop {
         panel->show();
     }
     void menu(){
-        release();menuOpen=true;HMENU root=CreatePopupMenu(),actions=CreatePopupMenu();
+        constexpr int firstCoat=10;
+        release();menuOpen=true;HMENU root=CreatePopupMenu(),coats=CreatePopupMenu();
         AppendMenuW(root,MF_STRING,1,L"设置与动作…");
         AppendMenuW(root,MF_STRING,2,paused?(hotkey?L"继续陪伴\tCtrl+Alt+P":L"继续陪伴"):(hotkey?L"暂停陪伴\tCtrl+Alt+P":L"暂停陪伴"));
         std::wstring yarnItem=yarn.active()?L"回到鼠标":L"玩毛线球";
         if(yarnHotkeyId)yarnItem+=L"\t"+settings.yarnShortcut.label();
         AppendMenuW(root,MF_STRING,4,yarnItem.c_str());
-        for(auto clip:{CatClip::meow,CatClip::purrAndTurn,CatClip::spinAndFall,CatClip::stretch,CatClip::roll,CatClip::sleep})
-            AppendMenuW(actions,MF_STRING,10+int(clip),clipNames[int(clip)]);
-        AppendMenuW(root,MF_POPUP,reinterpret_cast<UINT_PTR>(actions),L"逗猫");
+        for(int i=0;i<coatCount;++i)
+            AppendMenuW(coats,MF_STRING|(i==settings.coat?MF_CHECKED:MF_UNCHECKED),firstCoat+i,kCoatItems[i]);
+        AppendMenuW(root,MF_POPUP,reinterpret_cast<UINT_PTR>(coats),L"更改花色");
         AppendMenuW(root,MF_SEPARATOR,0,nullptr);AppendMenuW(root,MF_STRING,3,L"退出 Cat Cursor");
         POINT p{};GetCursorPos(&p);SetForegroundWindow(host);
         int cmd=TrackPopupMenu(root,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,host,nullptr);
         DestroyMenu(root);menuOpen=false;PostMessageW(host,WM_NULL,0,0);
         if(cmd==1)showPanel();else if(cmd==2)toggle();else if(cmd==3)PostQuitMessage(0);
         else if(cmd==4)toggleYarn();
-        else if(cmd>=10&&cmd<27)play(CatClip(cmd-10));
+        else if(cmd>=firstCoat&&cmd<firstCoat+coatCount&&settings.coat!=cmd-firstCoat){
+            settings.coat=cmd-firstCoat;
+            settings.save();
+            if(panel)panel->syncControls();
+        }
     }
     void input(HRAWINPUT handle){
         if(paused||menuOpen||yarn.active())return;

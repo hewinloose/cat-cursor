@@ -54,7 +54,7 @@ Build-Coats $before
 | 1 | [Core/CatTypes.h](Core/CatTypes.h) · `CatCoat`、`coatCount` | 末尾追加 `sealPoint`，同时改为 `coatCount = int(CatCoat::sealPoint) + 1`。当前计数引用最后一个枚举，**不会自动追踪新末项** |
 | 2 | [Graphics/CatRenderer.cpp](Graphics/CatRenderer.cpp) · `palette()`，对照 [Canvas.h](Graphics/Canvas.h) 的 `Palette` | 追加 `fur, rim, eye, lid, pupil, spinLight, spinDark, stripe, mouth, sticker`。`spinLight/Dark` 用 0–255 的 `Vec3`，常规颜色用 `rgb(0xRRGGBB)`；不叠加原版虎斑时 `stripe` 留空 |
 | 3 | [Graphics/CoatPatterns.cpp](Graphics/CoatPatterns.cpp) · `Pattern` | 按下节处理头和耳、躯干、尾、腿。确认底色在图案创建失败时仍可辨识。仅纯色时显式选择纯色路径，不要靠换枚举顺序绕过花纹 |
-| 4 | [App/Panel.cpp](App/Panel.cpp) · `kCoatItems`、`kCoatSwatches` | 两表按同一编号追加中文名与色点。长度断言查不出顺序错误。右上角名称和色点取**当前款**，只有点击时才计算下一款 |
+| 4 | [App/Panel.h](App/Panel.h) · `kCoatItems`、[App/Panel.cpp](App/Panel.cpp) · `kCoatSwatches` | 两表按同一编号追加中文名与色点。托盘和设置页共用中文名。长度断言查不出顺序错误。右上角名称和色点取**当前款**，只有点击时才计算下一款 |
 | 5 | [App/Audio.cpp](App/Audio.cpp) · `coatRate()` | 明确新增 `case`；无变调需求用 `1.0f`。倍率只影响播放，不需要复制音频资源 |
 | 6 | [App/Settings.cpp](App/Settings.cpp) · `clampCoat()`，[App/Main.cpp](App/Main.cpp) · `showPanel()` 和桌面 `drawCat()` | 现有 INI 读写、XML 导入和切换都应沿用 `coatCount` 或同一个 `settings.coat`，通常不用改。不要写死新的最大编号 |
 | 7 | [Graphics/Bitmap.cpp](Graphics/Bitmap.cpp) · `exportCoats()`，[耳根检查](Tests/EarRootCheck.ps1)，[构建脚本](build.ps1) | 毛色表按 `coatCount` 自动增加列，**测试不会自动增加覆盖**。按第 4 节扩展；保留 `exportSheet()` 里原五色的固定回归样本 |

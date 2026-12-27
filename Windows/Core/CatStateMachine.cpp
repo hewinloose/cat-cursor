@@ -426,10 +426,9 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
         }
     }
 
-    // A rub spans both sides of the pointer. A stretch breaks away much sooner.
-    const bool rubbing = oneShotIs(CatClip::purrAndTurn);
+    // Rubs stay planted through their full one-shot; stretches break away when the cursor leaves.
     const bool stretching = oneShotIs(CatClip::wakeUp) || oneShotIs(CatClip::stretch);
-    if ((rubbing && restDrift() > 160.0) || (stretching && restDrift() > 32.0)) {
+    if (stretching && restDrift() > 32.0) {
         activeOneShot.reset();
         perchState = PerchState{PerchKind::none, 0.0};
         isRunningMode = smoothedPointerSpeed > 320.0 || restDrift() > 68.0;
@@ -508,19 +507,16 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
             position = Point{position.x + (dx / dist) * step, position.y + (dy / dist) * step};
         }
         targetPosition = clickAnchorCenter;
-        const double updatedElapsed = pending.elapsed + dt;
-        const double remaining = std::hypot(clickAnchorCenter.x - position.x, clickAnchorCenter.y - position.y);
-        if (remaining <= 22.0 || updatedElapsed >= 0.26) {
+        const double remaining=std::hypot(clickAnchorCenter.x-position.x,clickAnchorCenter.y-position.y);
+        if(remaining<=22.0){
             pendingClick.reset();
-            position = clickAnchorCenter;
-            triggerOneShot(pending.clip, true, 0.03);
-            pendingCues.push_back(cue(CatSoundCue::pawTap, double(pending.tapIntensity)));
-        } else {
-            pendingClick = PendingClick{pending.clip, pending.tapIntensity, updatedElapsed};
-            isRunningMode = true;
-            if (currentClip != CatClip::run) {
-                switchClip(CatClip::run, 0.05);
-            }
+            position=clickAnchorCenter;
+            triggerOneShot(pending.clip,true,0.03);
+            pendingCues.push_back(cue(CatSoundCue::pawTap,double(pending.tapIntensity)));
+        }else{
+            pendingClick=PendingClick{pending.clip,pending.tapIntensity};
+            isRunningMode=true;
+            if(currentClip!=CatClip::run)switchClip(CatClip::run,0.05);
         }
     } else if (isFascinatedTracking) {
         // Planted in place! Brake body velocity smoothly to 0 and swivel HEAD to track cursor!
@@ -634,13 +630,13 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
                 if (isPouncing) {
                     maxSpeed = 1080.0 * scaleFactor;
                 } else if (isRunningMode) {
-                    maxSpeed = std::max(680.0, std::min(980.0, 520.0 + bodyDist * 2.2)) * scaleFactor;
+                    maxSpeed = std::max(950.0, std::min(1400.0, 700.0 + bodyDist * 2.6)) * scaleFactor;
                 } else {
                     maxSpeed = std::max(230.0, std::min(370.0, 150.0 + bodyDist * 4.5)) * scaleFactor;
                 }
                 const double arrivalGain = (isRunningMode || isPouncing) ? 11.5 : 10.5;
                 const double desiredSpeed = std::min(maxSpeed, bodyDist * arrivalGain);
-                const double accelRate = desiredSpeed > currentChaseSpeed ? 18.0 : 22.0;
+                const double accelRate = desiredSpeed > currentChaseSpeed ? ((isRunningMode || isPouncing) ? 24.0 : 18.0) : 22.0;
                 currentChaseSpeed += (desiredSpeed - currentChaseSpeed) * (1.0 - std::exp(-accelRate * dt));
                 const double step = std::min(bodyDist, currentChaseSpeed * dt);
                 position = Point{position.x + (bodyDx / bodyDist) * step, position.y + (bodyDy / bodyDist) * step};
@@ -918,7 +914,7 @@ void CatStateMachine::triggerClickAction(CatClip clip, float intensity) {
     if (dist > 42.0) {
         // Far-away click (`e3_farclick`): dash straight to the dot and strike on arrival!
         activeOneShot.reset();
-        pendingClick = PendingClick{clip, intensity, 0.0};
+        pendingClick = PendingClick{clip, intensity};
         isRunningMode = true;
         switchClip(CatClip::run, 0.04);
     } else {

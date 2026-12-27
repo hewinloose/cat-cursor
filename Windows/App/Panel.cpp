@@ -80,9 +80,6 @@ constexpr float kPi = 3.14159265358979323846f;
 constexpr float kWindowW = 980.0f, kWindowH = 680.0f;
 constexpr float kMinWindowW = 900.0f, kMinWindowH = 620.0f;
 
-constexpr const wchar_t* kCoatItems[] = {L"黑猫", L"橘猫", L"礼服", L"雪白", L"虎斑",
-                                         L"布偶猫", L"三花猫", L"金渐层猫", L"银渐层猫",
-                                         L"暹罗猫", L"阿比猫", L"黑色虎斑猫"};
 constexpr UINT32 kCoatSwatches[] = {0x191919, 0xE9852E, 0x383A45, 0xCBD4D9, 0x878D96,
                                     0x876354, 0xD77832, 0xD79940, 0x9FAEBF,
                                     0x594038, 0xBF602D, 0x454653};
@@ -1938,6 +1935,10 @@ Panel::~Panel() = default;
 
 void Panel::show() {
     if (impl) impl->showPanel();
+}
+
+void Panel::syncControls() {
+    if (impl) impl->syncControls();
 }
 
 HWND Panel::hwnd() const {

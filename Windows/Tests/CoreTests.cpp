@@ -301,6 +301,28 @@ static void checkGait(){
     check(C::run,&CatPose::legFL,.145,.645);
     check(C::drag,&CatPose::legBL,.81,.31);
 }
+static void checkFastFollowAndNoClickSnap(){
+    CatStateMachine follow({0,0});
+    for(int i=0;i<30;i++){
+        follow.updatePointerTarget({1000,0});
+        follow.tick(dt);
+    }
+    assert(1000-follow.position.x<350);
+
+    CatStateMachine click({0,0});
+    click.updatePointerTarget({1200,0});
+    click.tick(dt);
+    click.handleLeftClick({1200,0});
+    bool struck=false;
+    for(int i=0;i<90&&!struck;i++){
+        const Point before=click.position;
+        const auto frame=click.tick(dt);
+        assert(std::hypot(click.position.x-before.x,click.position.y-before.y)<36);
+        struck=frame.clip==C::leftPaw;
+    }
+    assert(struck);
+}
+
 static void checkGestures(){
     for(bool hard:{false,true}){
         CatStateMachine shake({300,300});
@@ -356,7 +378,7 @@ static void checkDizzyRecovery(){
         assert(fell&&cat.currentClip!=C::spinAndFall);
         for(int i=0;i<90;i++){
             auto before=cat.position;auto f=cat.tick(dt);
-            assert(f.clip!=C::spinAndFall&&hypot(f.position.x-before.x,f.position.y-before.y)<30);
+            assert(f.clip!=C::spinAndFall&&hypot(f.position.x-before.x,f.position.y-before.y)<36);
         }
         assert(hypot(cat.position.x-850,cat.position.y-350)<55);
     }
@@ -370,7 +392,15 @@ static void checkPlantedActions(){
         rub.updatePointerTarget({400+60*sin(2*pi*i/18),300});rub.tick(dt);
     }
     assert(rub.currentClip==C::purrAndTurn);
-    for(auto clip:{C::purrAndTurn,C::stretch,C::lieDown}){
+    {
+        CatStateMachine cat({400,300});cat.triggerManualClip(C::purrAndTurn);
+        for(int i=0;i<30;i++)cat.tick(dt);
+        cat.updatePointerTarget({570,300});
+        for(int i=0;i<125;i++)assert(cat.tick(dt).clip==C::purrAndTurn);
+        for(int i=0;i<3;i++)cat.tick(dt);
+        assert(cat.currentClip!=C::purrAndTurn);
+    }
+    for(auto clip:{C::stretch,C::lieDown}){
         CatStateMachine cat({400,300});cat.triggerManualClip(clip);
         auto start=cat.tick(dt);
         cat.updatePointerTarget({405,300});
@@ -471,6 +501,7 @@ int main(){
     assert(rest.currentClip==C::sleep);rest.updatePointerTarget({216,200});auto wake=rest.tick(dt);
     assert(wake.clip==C::wakeUp&&has(wake,CatSoundCue::wakeStretch));
     checkGait();checkGestures();checkLieDown();checkDesktopInput();
+    checkFastFollowAndNoClickSnap();
     checkYarnChase();
     checkYarnCooldowns();
     checkYarnPaws();
@@ -478,5 +509,5 @@ int main(){
     checkPlantedActions();
     checkRestTiming();
     checkDizzyRecovery();
-    printf("OK: 17 clips / %d poses, SDF, 50 ear projections, 100 paw anchors, gait, clicks, drag, volume, roll, shake, tease, pounce, lie down, sleep, wake, DPI, fine wheel, desktop demos, planted actions, dizzy recovery and 30/60/120 Hz rest timing\n",frames);
+    printf("OK: 17 clips / %d poses, SDF, 50 ear projections, 100 paw anchors, gait, clicks, fast follow, smooth click pursuit, drag, volume, roll, shake, tease, pounce, lie down, sleep, wake, DPI, fine wheel, desktop demos, planted actions, dizzy recovery and 30/60/120 Hz rest timing\n",frames);
 }
