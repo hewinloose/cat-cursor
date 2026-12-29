@@ -99,8 +99,8 @@ struct Pattern {
             // Anchor the bib to the front of the chest, independent of head turns.
             auto d=p-rig.chest;
             double x=d.dot(side)/8.5,y=(d.dot(rig.frame.dir({0,1,0}))+3.5)/11.5;
-            double front=ramp(3,9,d.dot(rig.frame.dir({0,0,1})));
-            return blend(base,tuxedoWhite,front*ramp(1.14,.86,x*x+y*y));
+            double front=ramp(1.5,10.5,d.dot(rig.frame.dir({0,0,1})));
+            return blend(base,tuxedoWhite,front*ramp(1.28,.72,x*x+y*y));
         }
         auto d=p-rig.spine;
         double x=d.dot(side)/16,y=d.dot(rig.back)/16,z=d.dot(along)/std::max(12.,rig.spineLen*.5);
@@ -122,12 +122,27 @@ struct Pattern {
         if(coat==CatCoat::blackTabby)return blend(base,rgb(0x2c2d36),ramp(.02,1.16,y));
         return shade(.45+.5*y-.08*z);
     }
+    Color tuxedoTail(double u,Vec3 p) const {
+        if(u<=.6)return base;
+        // Measure along the local tail curve rather than coloring each sphere as a band.
+        const int center=int(std::round(u*tailN));
+        double nearest=0, distance=0;
+        for(int i=std::max(0,center-1);i<std::min(tailN,center+1);++i){
+            const auto segment=rig.tail[i+1]-rig.tail[i];
+            const auto offset=p-rig.tail[i];
+            const double t=std::clamp(offset.dot(segment)/std::max(1e-6,segment.dot(segment)),0.,1.);
+            const auto delta=offset-segment*t;
+            const double d=delta.dot(delta);
+            if(i==std::max(0,center-1)||d<distance){distance=d;nearest=(i+t)/tailN;}
+        }
+        return blend(base,tuxedoWhite,ramp(.71,.96,nearest));
+    }
     Color sample(int part,int index,Vec3 p) const {
         if(part>=Rig::partSkull)return coat==CatCoat::tuxedo?base:head(p,part);
         if(part==Rig::partBody)return body(p);
         if(part==Rig::partTail){
             double u=(index-tailStart)*tailStep;
-            if(coat==CatCoat::tuxedo)return blend(base,tuxedoWhite,ramp(.79,.88,u));
+            if(coat==CatCoat::tuxedo)return tuxedoTail(u,p);
             if(coat==CatCoat::calico)return u<.3||u>.68?rgb(0x302d32):rgb(0xeb8836);
             if(coat==CatCoat::ragdoll)return blend(rgb(0xac8873),rgb(0x50372f),ramp(0,.86,u));
             if(coat==CatCoat::siamese)return blend(rgb(0x886355),rgb(0x382324),ramp(0,.55,u));
@@ -138,7 +153,7 @@ struct Pattern {
         const SolvedLeg* legs[]={&rig.legFL,&rig.legFR,&rig.legBL,&rig.legBR};
         auto& leg=*legs[part-1];
         double height=(p-leg.foot).length();
-        if(coat==CatCoat::tuxedo)return blend(tuxedoWhite,base,ramp(7.2,9,height));
+        if(coat==CatCoat::tuxedo)return blend(tuxedoWhite,base,ramp(5.9,10.3,height));
         if(coat==CatCoat::calico){
             if(part==1||part==4)return base;
             return blend(base,part==2?rgb(0xeb8836):rgb(0x302d32),ramp(14,16,height));
