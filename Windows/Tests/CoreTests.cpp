@@ -301,6 +301,56 @@ static void checkGait(){
     check(C::run,&CatPose::legFL,.145,.645);
     check(C::drag,&CatPose::legBL,.81,.31);
 }
+static void checkFinePointerMotion(){
+    for(int hz:{30,60,120}){
+        const double step=1./hz;
+        for(double scale:{27.6,46.,73.6}){
+            CatStateMachine cat({300,300},{},scale);
+            auto last=cat.tick(step);
+            const Point origin=last.position;
+            for(int i=0;i<hz;i++){
+                const double x=i<hz/2?(i%2?1.:-1.):5*std::sin(i*2*pi*4/hz);
+                cat.updatePointerTarget({300+x,300});
+                const auto f=cat.tick(step);
+                assert(f.clip==C::idle&&f.position==origin&&near(f.yaw,last.yaw));
+                assert(std::abs(f.pose.head.yaw-last.pose.head.yaw)<4*deg);
+                last=f;
+            }
+            // The paws stay put, but a small deliberate offset should draw the gaze.
+            cat.updatePointerTarget({305,300});
+            for(int i=0;i<hz/6;i++)last=cat.tick(step);
+            assert(last.position==origin&&last.pose.eyes.lookX>.03&&last.pose.head.yaw>.01);
+        }
+        CatStateMachine cat({300,300});
+        for(int i=1;i<=45;i++){
+            cat.updatePointerTarget({300.+i,300});
+            cat.tick(step);
+        }
+        assert(cat.currentClip==C::walk&&cat.position.x>320);
+        for(int i=1;i<=hz/2;i++){
+            const double before=cat.yaw;
+            cat.updatePointerTarget({345.-600*i*step,300});
+            const auto f=cat.tick(step);
+            assert(std::abs(CatStateMachine::shortestAngleDelta(before,f.yaw))<=17*step+1e-6);
+        }
+        assert(cat.currentClip==C::run&&cat.yaw<0);
+        // High instantaneous speed around the end of a run is not another run.
+        for(int i=0;i<2*hz;i++){
+            cat.updatePointerTarget({45,300+(i%2?5.:-5.)});
+            cat.tick(step);
+        }
+        assert(cat.isSettledAtCanonicalPerch()&&cat.currentClip==C::idle);
+        const Point stopped=cat.position;
+        double lastHead=cat.tick(step).pose.head.yaw;
+        for(int i=0;i<hz/2;i++){
+            cat.updatePointerTarget({45,300+(i%2?5.:-5.)});
+            const auto f=cat.tick(step);
+            assert(std::abs(f.pose.head.yaw-lastHead)<3*deg);
+            lastHead=f.pose.head.yaw;
+            assert(f.clip==C::idle&&std::hypot(f.position.x-stopped.x,f.position.y-stopped.y)<.1);
+        }
+    }
+}
 static void checkFastFollowAndNoClickSnap(){
     CatStateMachine follow({0,0});
     for(int i=0;i<30;i++){
@@ -392,6 +442,36 @@ static void checkPlantedActions(){
         rub.updatePointerTarget({400+60*sin(2*pi*i/18),300});rub.tick(dt);
     }
     assert(rub.currentClip==C::purrAndTurn);
+    // A press during the turn must neither interrupt it nor arm a later drag.
+    for(C paw:{C::leftPaw,C::rightPaw,C::bothPaws}){
+        auto cat=rub;
+        LeftButtonInput left;
+        const auto click=[&]{
+            if(paw==C::leftPaw)left.press(cat,cat.pointerPosition,true);
+            else if(paw==C::rightPaw)cat.handleRightClick();
+            else cat.handleMiddleClick();
+        };
+        const auto start=cat.position;
+        const Point target{start.x-15,start.y-30};
+        cat.updatePointerTarget(target);
+        for(int i=0;i<120;i++){
+            if(i==0||i==60||i==119)click();
+            const auto frame=cat.tick(dt);
+            assert(frame.clip==C::purrAndTurn&&frame.position==start&&!has(frame,CatSoundCue::pawTap));
+            assert(!left.down&&!left.canDrag);
+        }
+        for(int i=0;i<40;i++){
+            const auto frame=cat.tick(dt);
+            assert(!has(frame,CatSoundCue::pawTap));
+        }
+        assert(cat.currentClip!=C::purrAndTurn);
+        left.move(cat,{target.x+10,target.y});
+        assert(!cat.isDragging);
+        left.release(cat);
+        click();
+        const auto frame=cat.tick(dt);
+        assert(frame.clip==paw&&has(frame,CatSoundCue::pawTap));
+    }
     {
         CatStateMachine cat({400,300});cat.triggerManualClip(C::purrAndTurn);
         for(int i=0;i<30;i++)cat.tick(dt);
@@ -501,6 +581,7 @@ int main(){
     assert(rest.currentClip==C::sleep);rest.updatePointerTarget({216,200});auto wake=rest.tick(dt);
     assert(wake.clip==C::wakeUp&&has(wake,CatSoundCue::wakeStretch));
     checkGait();checkGestures();checkLieDown();checkDesktopInput();
+    checkFinePointerMotion();
     checkFastFollowAndNoClickSnap();
     checkYarnChase();
     checkYarnCooldowns();

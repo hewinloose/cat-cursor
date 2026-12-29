@@ -210,7 +210,7 @@ private:
     double gazeEyeY = 0.0;
     double gazeWeight = 1.0;
     Point restAnchorPointer; // Pointer at the start of an interruptible in-place action.
-    Point sitAnchorPointer;
+    Point perchAnchorPointer; // Last chase target; small movements around it only steer the gaze.
     double standUpAnticTimer = 0.0;
     double drowsySitFactor = 0.0;
     std::optional<double> lieDownEyeCap;
@@ -246,6 +246,7 @@ private:
 
     bool oneShotIs(CatClip c) const { return activeOneShot.has_value() && *activeOneShot == c; }
     bool blocksInteraction() const { return oneShotIs(CatClip::spinAndFall); }
+    bool blocksMouseButtons() const { return blocksInteraction() || oneShotIs(CatClip::purrAndTurn); }
     bool perchIs(PerchKind k) const { return perchState.kind == k; }
 
     CatFrameSnapshot tickYarn(double dt);
@@ -258,6 +259,7 @@ private:
     void stopRollImmediately();
     void triggerOneShot(CatClip clip, bool interruptible, double blendDuration = 0.10, double initialClipTime = 0.0);
     void switchClip(CatClip newClip, double blendDuration = 0.10, double initialClipTime = 0.0);
+    std::optional<Point> recentJitterCenter() const;
     void recordMotionSample(Point position, double speed);
     void analyzeOscillationAndShake(double dt, double rawPointerSpeed);
 

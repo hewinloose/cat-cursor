@@ -12,6 +12,8 @@ inline double clampRange(double v, double lo, double hi) {
     return std::min(hi, std::max(lo, v));
 }
 
+constexpr double gazeRadius = 7.0; // Logical pixels around the planted paws.
+
 constexpr bool isPawStrike(CatClip clip) {
     return clip == CatClip::leftPaw || clip == CatClip::rightPaw || clip == CatClip::bothPaws;
 }
@@ -81,7 +83,7 @@ CatStateMachine::CatStateMachine(
     pointerPosition = initialPosition;
     previousPointerPosition = initialPosition;
     restAnchorPointer = initialPosition;
-    sitAnchorPointer = initialPosition;
+    perchAnchorPointer = initialPosition;
     this->pixelsPerUnit = pixelsPerUnit;
     this->config = config;
     const Point aligned = computeAlignedBodyCenter(initialPosition, CatClip::idle, canonicalRestYaw, pixelsPerUnit);
@@ -113,7 +115,7 @@ void CatStateMachine::rebaseScreen(Point anchor, double oldToNewScale) {
     rebase(previousPointerPosition);
     if (yarnTarget) rebase(*yarnTarget);
     rebase(restAnchorPointer);
-    rebase(sitAnchorPointer);
+    rebase(perchAnchorPointer);
     rebase(leftDownPointer);
     // Ground pins and gesture history belong to the previous coordinate system.
     prevGroundPos = screenPosToGroundRig(position);
@@ -127,7 +129,7 @@ bool CatStateMachine::handleLeftClick(Point point) {
 }
 
 bool CatStateMachine::handleLeftClick() {
-    if (blocksInteraction()) return false;
+    if (blocksMouseButtons()) return false;
     isLeftMouseDown = true;
     leftDownPointer = pointerPosition;
     isDragging = false;
@@ -137,7 +139,7 @@ bool CatStateMachine::handleLeftClick() {
 
 void CatStateMachine::handleLeftDrag(Point point) {
     pointerPosition = point;
-    if (blocksInteraction()) return;
+    if (blocksMouseButtons()) return;
     idleDuration = 0;
     isDrowsySitting = false;
     isFascinatedTracking = false;
@@ -371,17 +373,22 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
     const double rawPointerSpeed = rawStepDist / dt;
     previousPointerPosition = pointerPosition;
 
-    // Asymmetric deadzones: sleeping ignores tiny <=8.5pt desk bumps; sitting ignores <=3pt micro-noise!
+    // Measure drift from the last chase target, not the previous frame. Tiny
+    // reversals can have high speeds; slow, deliberate travel still adds up.
     const bool isRestingAsleep = currentClip == CatClip::sleep || oneShotIs(CatClip::lieDown);
     const auto restDrift = [&] { return std::hypot(pointerPosition.x - restAnchorPointer.x, pointerPosition.y - restAnchorPointer.y); };
     const bool suppressedBySleepDeadzone = isRestingAsleep && restDrift() < 8.5;
 
     const bool isRestingSitting = (currentClip == CatClip::sit) && !activeOneShot && !isDragging && rollStage == RollStage::inactive;
-    const double sitDrift = std::hypot(pointerPosition.x - sitAnchorPointer.x, pointerPosition.y - sitAnchorPointer.y);
-    const bool suppressedBySitDeadzone = isRestingSitting && sitDrift < 3.0;
-
-    const double effectivePointerSpeed = (suppressedBySleepDeadzone || suppressedBySitDeadzone) ? 0.0 : rawPointerSpeed;
-    const double effectiveStepDist = (suppressedBySleepDeadzone || suppressedBySitDeadzone) ? 0.0 : rawStepDist;
+    const double perchDrift = std::hypot(pointerPosition.x - perchAnchorPointer.x, pointerPosition.y - perchAnchorPointer.y);
+    const bool nearPerch = perchDrift <= gazeRadius;
+    const bool suppressedBySitDeadzone = isRestingSitting && nearPerch;
+    const bool freeToWatch = !isRestingAsleep && !activeOneShot && !pendingClick && !isDragging &&
+        !isFascinatedTracking && !isPouncing && rollStage == RollStage::inactive;
+    const bool gazeOnly = freeToWatch && nearPerch && !perchIs(PerchKind::none);
+    const auto jitterCenter = freeToWatch && perchIs(PerchKind::none) ? recentJitterCenter() : std::nullopt;
+    const bool quiet = suppressedBySleepDeadzone || suppressedBySitDeadzone || gazeOnly || jitterCenter.has_value();
+    const double effectivePointerSpeed = quiet ? 0.0 : rawPointerSpeed;
 
     const double velRate = effectivePointerSpeed > smoothedPointerSpeed ? 22.0 : 8.5;
     smoothedPointerSpeed += (effectivePointerSpeed - smoothedPointerSpeed) * (1.0 - std::exp(-velRate * dt));
@@ -427,8 +434,8 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
         switchClip(isRunningMode ? CatClip::run : CatClip::walk, 0.07);
     }
 
-    // 4. Handle Sit micro-move perk-up: even a 4pt twitch springs cat onto all fours!
-    if (isRestingSitting && !suppressedBySitDeadzone && sitDrift >= 3.0) {
+    // 4. Stand up when the pointer leaves the seated cat's reach.
+    if (isRestingSitting && !nearPerch) {
         idleDuration = 0;
         isDrowsySitting = false;
         perchState = PerchState{PerchKind::none, 0.0};
@@ -437,10 +444,10 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
             isRunningMode = true;
             runMomentumHold = 0.20;
             switchClip(CatClip::run, 0.06);
-        } else if (sitDrift >= 12.0 || rawPointerSpeed > 40.0) {
+        } else if (perchDrift >= 12.0 || rawPointerSpeed > 40.0) {
             switchClip(CatClip::walk, 0.07);
         } else {
-            // Tiny 3..11pt twitch: stand up alertly with flaring tail, then settle again if nothing moves!
+            // A gentle nudge: stand alertly before deciding whether to walk.
             switchClip(CatClip::idle, 0.06);
         }
     }
@@ -453,12 +460,16 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
     const bool isRollingNow = (rollStage != RollStage::inactive);
 
     // 6. Determine movement intent & perch state
-    const bool isPointerActivelyMoving = effectivePointerSpeed > 22.0 || smoothedPointerSpeed > 24.0 || effectiveStepDist > 1.5;
+    const bool isPointerActivelyMoving = !quiet && (rawPointerSpeed > 22.0 || smoothedPointerSpeed > 24.0 || rawStepDist > 1.5 ||
+        (freeToWatch && !nearPerch));
     if (isPointerActivelyMoving && !oneShotIs(CatClip::wakeUp) && !isFascinatedTracking) {
         perchState = PerchState{PerchKind::none, 0.0};
         idleDuration = 0;
         isDrowsySitting = false;
     }
+    if (!gazeOnly) perchAnchorPointer = jitterCenter.value_or(pointerPosition);
+    // Keep watching a moving target without repeatedly sitting and standing.
+    if (gazeOnly && currentClip == CatClip::idle && perchDrift > 2.5 && rawStepDist > 0) idleDuration = 0;
 
     // Keep foot world-coordinates coherent if render scale changed
     if (std::abs(pixelsPerUnit - lastFootScalePPU) > 0.1) {
@@ -550,7 +561,7 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
         // Advance yaw using the exact critically damped spring (`turn = 21, turnMax = 17`)
         advanceYawCriticallyDamped(targetYaw, dt);
 
-        const GroundCoord ptrG = pointerToGroundRig(pointerPosition);
+        const GroundCoord ptrG = pointerToGroundRig(perchAnchorPointer);
         const GroundCoord curG = screenPosToGroundRig(position);
         const double goalX = ptrG.x - CatRigSpec::pawReachRigUnits * std::sin(yaw);
         const double goalZ = ptrG.z - CatRigSpec::pawReachRigUnits * std::cos(yaw);
@@ -562,7 +573,7 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
         const double nextZ = curG.z + dz * moveFrac;
         position = groundRigToScreenPos(nextX, nextZ);
 
-        const Point perchPos = canonicalPerchCenter(pointerPosition);
+        const Point perchPos = canonicalPerchCenter(perchAnchorPointer);
         targetPosition = perchPos;
         const double yawErr = std::abs(shortestAngleDelta(yaw, canonicalRestYaw));
         const double perchDist = std::hypot(perchPos.x - position.x, perchPos.y - position.y);
@@ -576,14 +587,13 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
         fascinatedHeadYaw *= std::exp(-14.0 * dt);
         fascinatedHeadRoll *= std::exp(-14.0 * dt);
 
-        // Update facing yaw from travel direction when moving
+        // Face the target on the ground plane. A one-frame mouse reversal
+        // must not flip the paw offset to the other side of the pointer.
         if (!suppressedBySleepDeadzone && !suppressedBySitDeadzone && !oneShotIs(CatClip::wakeUp)) {
-            if (effectiveStepDist > 1.2) {
-                targetYaw = std::atan2(rawDx, -rawDy);
-            } else if (perchIs(PerchKind::settled)) {
+            if (perchIs(PerchKind::settled)) {
                 targetYaw = canonicalRestYaw;
             } else {
-                const GroundCoord ptrG = pointerToGroundRig(pointerPosition);
+                const GroundCoord ptrG = pointerToGroundRig(perchAnchorPointer);
                 const GroundCoord curG = screenPosToGroundRig(position);
                 const double toPtrX = ptrG.x - curG.x;
                 const double toPtrZ = ptrG.z - curG.z;
@@ -591,10 +601,14 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
                     targetYaw = std::atan2(toPtrX, toPtrZ);
                 }
             }
+            if (!activeClickPin && !isRollingNow && !activeOneShot) {
+                advanceYawCriticallyDamped(targetYaw, dt);
+                useCriticallyDampedYaw = true;
+            }
         }
 
         // Always align anchor to CURRENT `yaw` (never jump directly to `canonicalRestYaw`)
-        targetPosition = computeAlignedBodyCenter(pointerPosition, currentClip, yaw, pixelsPerUnit);
+        targetPosition = computeAlignedBodyCenter(perchAnchorPointer, currentClip, yaw, pixelsPerUnit);
 
         // Freeze body position during sleep deadzone or in-place wake-up stretch
         if (!suppressedBySleepDeadzone && !oneShotIs(CatClip::wakeUp)) {
@@ -697,7 +711,7 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
         idleDuration += dt;
         switch (perchState.kind) {
         case PerchKind::none: {
-            const Point perchPos = canonicalPerchCenter(pointerPosition);
+            const Point perchPos = canonicalPerchCenter(perchAnchorPointer);
             const double distToPerch = std::hypot(perchPos.x - position.x, perchPos.y - position.y);
             const double yawErr = std::abs(shortestAngleDelta(yaw, canonicalRestYaw));
             if (distToPerch < 4.5 && yawErr < 0.16) {
@@ -883,7 +897,7 @@ Point CatStateMachine::canonicalPerchCenter(Point pointer) const {
 }
 
 void CatStateMachine::triggerClickAction(CatClip clip, float intensity) {
-    if (blocksInteraction()) return;
+    if (blocksMouseButtons()) return;
     idleDuration = 0;
     isDrowsySitting = false;
     isFascinatedTracking = false;
@@ -988,7 +1002,6 @@ void CatStateMachine::selectLocomotionOrIdleClip(bool isMoving) {
             isDrowsySitting = idleDuration >= 1.80;
             drowsySitFactor = smoothstep(1.70, 2.05, idleDuration);
             if (currentClip != CatClip::sit) {
-                sitAnchorPointer = pointerPosition;
                 switchClip(CatClip::sit, 0.34);
             }
             return;
@@ -1046,6 +1059,27 @@ void CatStateMachine::switchClip(CatClip newClip, double blendDuration, double i
     }
     currentClip = newClip;
     clipTime = initialClipTime;
+}
+
+// At the end of a chase, distinguish local reversals from slow travel.
+// A straight path has the same length as its displacement, even at 1 px/frame.
+std::optional<Point> CatStateMachine::recentJitterCenter() const {
+    Point lo = pointerPosition, hi = pointerPosition, prev = pointerPosition;
+    double path = 0;
+    for (auto it = motionSamples.rbegin(); it != motionSamples.rend(); ++it) {
+        const Point p = it->position;
+        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y)};
+        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y)};
+        if (std::hypot(hi.x - lo.x, hi.y - lo.y) > 2.0 * gazeRadius) break;
+        path += std::hypot(p.x - prev.x, p.y - prev.y);
+        prev = p;
+        if (clock - it->time >= 0.10) {
+            const double net = std::hypot(pointerPosition.x - p.x, pointerPosition.y - p.y);
+            if (path > 1.5 * net + 1.0) return Point{(lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5};
+            break;
+        }
+    }
+    return std::nullopt;
 }
 
 void CatStateMachine::recordMotionSample(Point position, double speed) {
@@ -1243,9 +1277,15 @@ void CatStateMachine::advanceYawCriticallyDamped(double goal, double dt) {
         yawTurnSign = std::abs(delta) > 0.6 ? (delta >= 0 ? 1.0 : -1.0) : 0.0;
     }
     const double turnGain = 21.0;
-    const double accel = turnGain * turnGain * delta - 2.0 * turnGain * yawVelocity;
-    yawVelocity = clampRange(yawVelocity + accel * dt, -17.0, 17.0);
-    yaw = wrapAngle(yaw + yawVelocity * dt);
+    // Short integration steps keep the spring stable even on slow frames.
+    const int steps = static_cast<int>(std::ceil(dt / 0.006));
+    const double h = dt / steps;
+    for (int i = 0; i < steps; ++i) {
+        const double accel = turnGain * turnGain * delta - 2.0 * turnGain * yawVelocity;
+        yawVelocity = clampRange(yawVelocity + accel * h, -17.0, 17.0);
+        yaw = wrapAngle(yaw + yawVelocity * h);
+        delta -= yawVelocity * h;
+    }
 }
 
 // Subtle cursor gaze tracking and tail turn follow-through (`MA()` in `controller.js`).
@@ -1275,16 +1315,21 @@ void CatStateMachine::applyGazeAndInertia(CatPose& pose, double dt, GroundCoord 
         double wantYaw = 0.0;
         double wantEx = 0.0;
         double wantEy = 0.0;
-        if (isIdleLike && dist > 0.5 * CatRigSpec::pawReachRigUnits) {
+        if ((isIdleLike || currentClip == CatClip::sit) && dist > 0.5 * CatRigSpec::pawReachRigUnits) {
             const double rel = shortestAngleDelta(yaw, std::atan2(dx, dz));
             wantYaw = clampRange(rel, -0.85, 0.85) * (std::abs(rel) > 2.6 ? 0.3 : 1.0);
             wantEx = clampRange(rel * 1.4, -1.0, 1.0);
             wantEy = -std::min(0.6, std::max(0.0, (CatRigSpec::pawReachRigUnits - dist) / CatRigSpec::pawReachRigUnits));
         }
-        const double alpha = 1.0 - std::exp(-dt / 0.055);
-        gazeHeadYaw += (wantYaw * 0.8 - gazeHeadYaw) * alpha;
-        gazeEyeX += (wantEx - gazeEyeX) * alpha;
-        gazeEyeY += (wantEy - gazeEyeY) * alpha;
+        // Eyes acquire the target first; the heavier head follows more slowly.
+        const double eyeAlpha = 1.0 - std::exp(-dt / 0.045);
+        gazeEyeX += (wantEx - gazeEyeX) * eyeAlpha;
+        gazeEyeY += (wantEy - gazeEyeY) * eyeAlpha;
+        if (perchIs(PerchKind::settled)) {
+            const double drift = std::hypot(pointerPosition.x - perchAnchorPointer.x, pointerPosition.y - perchAnchorPointer.y);
+            wantYaw = (gazeEyeX / 1.4) * smoothstep(1.0, 4.0, drift);
+        }
+        gazeHeadYaw += (wantYaw * 0.8 - gazeHeadYaw) * (1.0 - std::exp(-dt / 0.10));
 
         pose.head.yaw += gazeHeadYaw * gazeWeight;
         pose.head.roll -= gazeHeadYaw * 0.12 * gazeWeight;
