@@ -260,6 +260,16 @@ class Desktop {
         }
         if(redraw||p!=lastPointer||!IsWindowVisible(dot))dotImage.present(dot,screen.physical(p));
     }
+    void keepLayersOnTop(){
+        if(!IsWindowVisible(overlay))return;
+        const bool showDot=IsWindowVisible(dot);
+        const HWND front=showDot?dot:overlay;
+        if(!GetWindow(front,GW_HWNDPREV)&&(!showDot||GetWindow(dot,GW_HWNDNEXT)==overlay))return;
+        // Shell menus and other topmost windows can move ahead of an already topmost layer.
+        constexpr UINT flags=SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE;
+        SetWindowPos(overlay,HWND_TOPMOST,0,0,0,0,flags);
+        if(showDot)SetWindowPos(dot,HWND_TOPMOST,0,0,0,0,flags);
+    }
     void tick(){
         if(paused)return;
         auto now=Clock::now();double dt=std::chrono::duration<double>(now-last).count();last=now;
@@ -284,6 +294,7 @@ class Desktop {
         catImage.end();catImage.present(overlay,screen.physical(frame.position));
         if(yarn.active())yarn.draw(ppu()*screen.dpi,frame.yarnOffsetX*screen.dpi);
         else pointerDot(p);
+        keepLayersOnTop();
         lastPointer=p;
     }
     static LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
