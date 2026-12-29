@@ -21,6 +21,7 @@ struct CatRootFrame {
 struct SolvedLeg {Vec3 hip,knee,paw,foot,toe,dir;double side;bool isFront;Vec3 floor;};
 struct EarSlice {double x,y,z,hw,th,a,b;};
 struct SolvedEar {Vec3 base,tip;};
+enum class FurLength { shortCoat, medium, longCoat };
 struct SolvedCatRig {
     Vec3 root,pelvis,spine,chest,neck,head;
     SolvedEar earL,earR;
@@ -31,7 +32,11 @@ struct SolvedCatRig {
     Vec3 mid,neckCtl,back;
     double up,spineLen;
     Vec3 headPoint(double x,double y,double z)const;
-    bool longHair = false;
+    FurLength furLength = FurLength::shortCoat;
+    double furScale() const {
+        if (furLength == FurLength::shortCoat) return 0;
+        return furLength == FurLength::medium ? 0.5 : 1.0;
+    }
     double tailRadius(double index) const;
 };
 struct Projected {double x,y,depth;};

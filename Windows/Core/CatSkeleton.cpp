@@ -27,8 +27,10 @@ Vec3 SolvedCatRig::headPoint(double x,double y,double z) const {
 }
 double SolvedCatRig::tailRadius(double index) const {
     const double u=index/tailN;
-    if(longHair) return tailR0+1.3*u+4.25*pow(std::sin(pi*u),.82);
-    return tailR0+(tailR1-tailR0)*pow(u,.9);
+    const auto shortRadius=[u]{return tailR0+(tailR1-tailR0)*pow(u,.9);};
+    if(furLength==FurLength::shortCoat) return shortRadius();
+    const double plume=tailR0+1.3*u+4.25*pow(std::sin(pi*u),.82);
+    return furLength==FurLength::medium ? (shortRadius()+plume)*.5 : plume;
 }
 
 Point CatProjection::screenOffsetFromCenter(Vec3 v,double yaw,double ppu,double roll,double pitch,Vec3 offset) {
@@ -73,7 +75,7 @@ static std::pair<Vec3,Vec3> solveTwoBoneIK(Vec3 hip,Vec3 target,double a,double 
 }
 
 static void solveTail(SolvedCatRig& rig,CatPose::TailParams t,Vec3 base,Vec3 fwd) {
-    if(rig.longHair){
+    if(rig.furLength==FurLength::longCoat){
         // Bend raised tails into a plume, fading back to the authored motion
         // for low, extended or near-vertical poses (running, sleeping, jumping).
         const double plume=smooth(30*deg,44*deg,t.lift)*(1-smooth(60*deg,85*deg,t.lift))
@@ -132,7 +134,8 @@ static void solveTail(SolvedCatRig& rig,CatPose::TailParams t,Vec3 base,Vec3 fwd
 
 SolvedCatRig solve(const CatPose& p, CatCoat coat) {
     SolvedCatRig r;
-    r.longHair=coat==CatCoat::ragdoll;
+    if(coat==CatCoat::ragdoll) r.furLength=FurLength::longCoat;
+    else if(coat==CatCoat::goldenShaded || coat==CatCoat::silverShaded) r.furLength=FurLength::medium;
     auto& frame=r.frame;
     frame=CatRootFrame(p.root);
     const Vec3 pelvis{p.pelvis.x,p.pelvis.y,p.pelvis.z},chest{p.chest.x,p.chest.y,p.chest.z};

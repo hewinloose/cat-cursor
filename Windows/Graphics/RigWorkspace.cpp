@@ -177,25 +177,33 @@ void RigWorkspace::buildEllipsoids(const SolvedCatRig& rig, const CatPose& pose,
     const double rNeck = mix(CatRigSpec::bodyNeck.x, CatRigSpec::bodyNeck.y, up);
     const int uSteps = hi ? 10 : 5;
     const int dSteps = hi ? 8 : 3;
+    const double fur = rig.furScale();
 
     for (int ii = 0; ii <= uSteps; ++ii) {
         const double u = double(ii) / double(uSteps);
         const double r = (1 - u) * (1 - u) * rPelvis + 2 * u * (1 - u) * rMid + u * u * rChest;
         Vec3 center = Vec3::bezier(rig.pelvis, rig.mid, rig.chest, u);
-        if (rig.longHair) center = center - s1 * 0.7;
-        addSphere(partBody, center, r + (rig.longHair ? 1.65 : 0), rootY);
+        if (fur > 0) center = center - s1 * (0.7 * fur);
+        addSphere(partBody, center, r + 1.65 * fur, rootY);
     }
     for (int ii = 1; ii <= dSteps; ++ii) {
         const double u = double(ii) / double(dSteps);
         const double r = mix(rChest, rNeck, std::sqrt(u));
         addSphere(partBody, Vec3::bezier(rig.chest, rig.neckCtl, rig.head, u),
-                  r + (rig.longHair ? 2.6 * (1 - u) : 0), rootY);
+                  r + 2.6 * fur * (1 - u), rootY);
     }
     spans.push_back(Span{partBody, startIdx, count - 1, 0});
     chestAt = startIdx + uSteps;
-    if (rig.longHair) {
+    if (fur > 0) {
         // A soft hanging center and two shorter, flared layers on each side.
         auto chestTuft = [&](Vec3 from, Vec3 to, double radius, bool center = false) {
+            if (rig.furLength == FurLength::medium) {
+                // Shorten the protruding fur, not the underlying chest.
+                const Vec3 delta = to - rig.chest;
+                to = rig.chest + delta * (0.5 + 0.5 * rChest / delta.length());
+                from = rig.chest.lerped(from, 0.91);
+                radius *= 0.82;
+            }
             const int start = count, steps = center ? 4 : 2;
             for (int j = 0; j <= steps; ++j) {
                 const double t = double(j) / steps;
@@ -231,7 +239,7 @@ void RigWorkspace::buildEllipsoids(const SolvedCatRig& rig, const CatPose& pose,
         for (int k = 0; k <= legSteps; ++k) {
             const double u = double(k) / double(legSteps);
             const double rad = (1 - u) * (1 - u) * r0 + 2 * u * (1 - u) * r1 + u * u * r2;
-            const double extra = rig.longHair && !leg.isFront ? 1.2 * (1 - u * u) : 0;
+            const double extra = leg.isFront ? 0 : 1.2 * fur * (1 - u * u);
             addSphere(partId, Vec3::bezier(rootAnchor, ctrl, leg.paw, u), rad + extra, rootY);
         }
         const Vec3 dirW = frame.vec(leg.dir);
@@ -275,7 +283,7 @@ void RigWorkspace::buildEllipsoids(const SolvedCatRig& rig, const CatPose& pose,
     const double tailStep = 1.0 / (count - 1 - startIdx);
     for (int k = startIdx; k < count; ++k) tailU[k] = (k - startIdx) * tailStep;
 
-    if (rig.longHair) {
+    if (fur > 0) {
         // Follow the projected tail at fixed bone positions, without widening the tail itself.
         auto tailTuft = [&](double segment, double side, double rise, double length) {
             const int i = int(segment);
@@ -292,14 +300,14 @@ void RigWorkspace::buildEllipsoids(const SolvedCatRig& rig, const CatPose& pose,
             const int start = count;
             for (int j = 0; j < 4; ++j) {
                 const double t = j / 3.;
-                const double along = 2.55 - (length + 0.65) * (1 - t);
-                const double out = side * (radius - 3.15 + (3.15 + rise) * (0.82*t + 0.18*t*t));
+                const double along = fur * (2.55 - (length + 0.65) * (1 - t));
+                const double out = side * (radius - 3.15 * fur + fur * (3.15 + rise) * (0.82*t + 0.18*t*t));
                 const double x = mid.x + along*tx - out*ty;
                 const double y = mid.y + along*ty + out*tx;
                 const double depth = mid.depth + along * (b.depth - a.depth) / span;
                 Vec3 p{x, depth*CatRigSpec::sinElev - y*CatRigSpec::cosElev,
                           depth*CatRigSpec::cosElev + y*CatRigSpec::sinElev};
-                const double tuftRadius = 3.55 * (1 - 0.95 * std::pow(t, 1.18));
+                const double tuftRadius = 3.55 * fur * (1 - 0.95 * std::pow(t, 1.18));
                 // Only bend the fur against the floor; keep the animated tail centerline intact.
                 const double floor = rootY + tuftRadius * std::sqrt(m11);
                 p.y += std::clamp(pose.tail.ground, 0., 1.) * std::max(0., floor - p.y);
@@ -373,7 +381,7 @@ void RigWorkspace::buildEllipsoids(const SolvedCatRig& rig, const CatPose& pose,
         spans.push_back(Span{partId, weldStart, count - 1, 0});
     }
 
-    if (!rig.longHair) return;
+    if (fur == 0) return;
 
     // Work in screen axes aligned to the head. The edge of each projected
     // ellipse anchors the fur even when the face turns away or rolls over.
@@ -382,6 +390,9 @@ void RigWorkspace::buildEllipsoids(const SolvedCatRig& rig, const CatPose& pose,
     const double c = len > 1e-6 ? -upAxis.y / len : 1;
     const double s = len > 1e-6 ? upAxis.x / len : 0;
     auto headTuft = [&](int k, double side, double offset, double width, double reach, double sweep) {
+        width *= fur;
+        reach *= fur;
+        sweep *= fur;
         const double xx = c*c*cxx[k] + 2*c*s*cxy[k] + s*s*cyy[k];
         const double yy = s*s*cxx[k] - 2*c*s*cxy[k] + c*c*cyy[k];
         const double xy = c*s*(cyy[k] - cxx[k]) + (c*c - s*s)*cxy[k];
@@ -734,7 +745,8 @@ void RigWorkspace::evaluateSDF(double scale, int dirStep, const SolvedCatRig& ri
     const double y0 = gridY0;
     const double step = gridStep;
     const float* tailArr = partSDF[partTail].data();
-    if (rig.longHair) {
+    const bool hasTufts = rig.furLength != FurLength::shortCoat;
+    if (hasTufts) {
         // Reuse the idle blur buffer for local sharpening. Overlapping tips
         // use the strongest weight, not a second sharpening pass.
         std::fill_n(blurTmp.begin(), total, 0.f);
@@ -764,7 +776,7 @@ void RigWorkspace::evaluateSDF(double scale, int dirStep, const SolvedCatRig& ri
             const double dL = (px - tipL.x) * (px - tipL.x) + (py - tipL.y) * (py - tipL.y);
             const double dR = (px - tipR.x) * (px - tipR.x) + (py - tipR.y) * (py - tipR.y);
             const double dMin = std::min(dL, dR);
-            if (rig.longHair) {
+            if (hasTufts) {
                 mergedSDF[qIdx] += blurTmp[qIdx] * (sharpSDF[qIdx] - mergedSDF[qIdx]);
             }
             if (dMin < 144.0) {
