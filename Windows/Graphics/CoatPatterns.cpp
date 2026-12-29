@@ -27,9 +27,8 @@ struct Pattern {
     Color base;
     CatCoat coat;
     Vec3 hx,hy,hz,along,side;
-    int tailStart=0;
-    double tailStep=0;
-    Pattern(const Rig& w,const SolvedCatRig& r,Color fur,CatCoat type):rig(r),base(fur),coat(type){
+    const Rig& workspace;
+    Pattern(const Rig& w,const SolvedCatRig& r,Color fur,CatCoat type):rig(r),base(fur),coat(type),workspace(w){
         auto x=r.headAxisX,y=r.headAxisY,z=r.headAxisZ;
         double inv=1/x.dot(y.cross(z));
         hx=y.cross(z)*(inv/skull.x);
@@ -37,10 +36,6 @@ struct Pattern {
         hz=x.cross(y)*(inv/skull.z);
         along=(r.chest-r.pelvis).normalized();
         side=r.back.cross(along).normalized({1,0,0});
-        for(auto span:w.spans)if(span.part==Rig::partTail){
-            tailStart=span.a;
-            tailStep=1./(span.b-span.a);
-        }
     }
     Color shade(double amount) const {
         bool gold=coat==CatCoat::goldenShaded;
@@ -144,7 +139,7 @@ struct Pattern {
         if(part>=Rig::partSkull)return coat==CatCoat::tuxedo?base:head(p,part);
         if(part==Rig::partBody)return body(p);
         if(part==Rig::partTail){
-            double u=(index-tailStart)*tailStep;
+            double u=workspace.tailU[index];
             if(coat==CatCoat::tuxedo)return u<=.6?base:blend(base,tuxedoWhite,ramp(.71,.96,tailPosition(u,p)));
             if(coat==CatCoat::blackTabby)return base;
             u=tailPosition(u,p);

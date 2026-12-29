@@ -11,8 +11,8 @@ namespace cat {
 /// thread-local reusable SDF & ellipsoid scratch workspace. Host creates one instance
 /// per thread on the heap; no drawing logic lives here.
 struct RigWorkspace {
-    // High detail: 111 base ellipsoids + 17 chest and 32 head samples.
-    static constexpr int maxEllipsoids = 160;
+    // High detail: 111 base ellipsoids + 17 chest, 32 head and 28 tail tuft samples.
+    static constexpr int maxEllipsoids = 192;
     static constexpr int numDirs = 48;
     static constexpr int partBody = 0;
     static constexpr int partTail = 5;
@@ -38,6 +38,8 @@ struct RigWorkspace {
     int count = 0;
     std::vector<Span> spans;
     int chestAt = 0;
+    // Normalized position along the original tail, including off-axis fur samples.
+    std::array<double, maxEllipsoids> tailU{};
 
     std::array<uint8_t, maxEllipsoids> part{};
     std::array<double, maxEllipsoids> wy{};

@@ -12,7 +12,7 @@ RigWorkspace::RigWorkspace() {
         cosDir[i] = std::cos(ang);
         sinDir[i] = std::sin(ang);
     }
-    spans.reserve(24);
+    spans.reserve(32);
 }
 
 void RigWorkspace::ensureGrid(double scale) {
@@ -272,6 +272,50 @@ void RigWorkspace::buildEllipsoids(const SolvedCatRig& rig, const CatPose& pose,
         }
     }
     spans.push_back(Span{partTail, startIdx, count - 1, 1});
+    const double tailStep = 1.0 / (count - 1 - startIdx);
+    for (int k = startIdx; k < count; ++k) tailU[k] = (k - startIdx) * tailStep;
+
+    if (rig.longHair) {
+        // Follow the projected tail at fixed bone positions, without widening the tail itself.
+        auto tailTuft = [&](double segment, double side, double rise, double length) {
+            const int i = int(segment);
+            auto sample = [&](int k) {
+                const Vec3 p = rig.tail[k].lerped(rig.tail[std::min(tailN, k + 1)], segment - i);
+                return CatRigSolver::projectRigYDown(p);
+            };
+            const auto a = sample(i - 1), mid = sample(i), b = sample(i + 1);
+            // Retract into the tail as the tangent turns end-on. This also bounds
+            // depth offsets and avoids flipping a visible tuft across the silhouette.
+            const double span = std::max(5.5, std::hypot(b.x - a.x, b.y - a.y));
+            const double tx = (b.x - a.x) / span, ty = (b.y - a.y) / span;
+            const double radius = rig.tailRadius(segment);
+            const int start = count;
+            for (int j = 0; j < 4; ++j) {
+                const double t = j / 3.;
+                const double along = 2.55 - (length + 0.65) * (1 - t);
+                const double out = side * (radius - 3.15 + (3.15 + rise) * (0.82*t + 0.18*t*t));
+                const double x = mid.x + along*tx - out*ty;
+                const double y = mid.y + along*ty + out*tx;
+                const double depth = mid.depth + along * (b.depth - a.depth) / span;
+                Vec3 p{x, depth*CatRigSpec::sinElev - y*CatRigSpec::cosElev,
+                          depth*CatRigSpec::cosElev + y*CatRigSpec::sinElev};
+                const double tuftRadius = 3.55 * (1 - 0.95 * std::pow(t, 1.18));
+                // Only bend the fur against the floor; keep the animated tail centerline intact.
+                const double floor = rootY + tuftRadius * std::sqrt(m11);
+                p.y += std::clamp(pose.tail.ground, 0., 1.) * std::max(0., floor - p.y);
+                addSphere(partTail, p, tuftRadius, std::nullopt);
+                tailU[count - 1] = std::clamp(segment / tailN + along / CatRigSpec::tailLen, 0., 1.);
+            }
+            spans.push_back({partTail, start, count - 1, 0});
+        };
+        tailTuft(3.25, 1, 2.75, 6.9);
+        tailTuft(5.45, 1, 3.65, 8.3);
+        tailTuft(7.95, 1, 3.25, 7.8);
+        tailTuft(9.55, 1, 2.65, 6.8);
+        tailTuft(11.48, 1, 3.2, 7.6);
+        tailTuft(5.85, -1, 2.75, 6.7);
+        tailTuft(9.1, -1, 2.9, 7.1);
+    }
 
     // 4. Skull (`lA = 6`)
     const Vec3 hx = rig.headAxisX;
