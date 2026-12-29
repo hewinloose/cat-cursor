@@ -305,8 +305,7 @@ void RigWorkspace::buildEllipsoids(const SolvedCatRig& rig, const CatPose& pose,
                 const double x = mid.x + along*tx - out*ty;
                 const double y = mid.y + along*ty + out*tx;
                 const double depth = mid.depth + along * (b.depth - a.depth) / span;
-                Vec3 p{x, depth*CatRigSpec::sinElev - y*CatRigSpec::cosElev,
-                          depth*CatRigSpec::cosElev + y*CatRigSpec::sinElev};
+                Vec3 p = CatRigSolver::unprojectRigYDown({x, y, depth});
                 const double tuftRadius = 3.55 * fur * (1 - 0.95 * std::pow(t, 1.18));
                 // Only bend the fur against the floor; keep the animated tail centerline intact.
                 const double floor = rootY + tuftRadius * std::sqrt(m11);
@@ -408,8 +407,7 @@ void RigWorkspace::buildEllipsoids(const SolvedCatRig& rig, const CatPose& pose,
             const double x = cx[k] + dx + c*out - s*down;
             const double y = cy[k] + dy + s*out + c*down;
             const double depth = z + 0.25*width*(1 - t);
-            const Vec3 p{x, depth*CatRigSpec::sinElev - y*CatRigSpec::cosElev,
-                            depth*CatRigSpec::cosElev + y*CatRigSpec::sinElev};
+            const Vec3 p = CatRigSolver::unprojectRigYDown({x, y, depth});
             addSphere(part[k], p, width * (1 - 0.935 * std::pow(t, 1.48)), std::nullopt);
         }
         spans.push_back({part[k], start, count - 1, 0, true});

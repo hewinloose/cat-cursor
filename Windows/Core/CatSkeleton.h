@@ -43,6 +43,10 @@ struct Projected {double x,y,depth;};
 namespace CatRigSolver {
 EarSlice earSlice(double side,CatPose::Ear ear,double depth);
 Projected projectRigYDown(Vec3 v);
+inline Vec3 unprojectRigYDown(Projected p) {
+    return {p.x,p.depth*CatRigSpec::sinElev-p.y*CatRigSpec::cosElev,
+            p.depth*CatRigSpec::cosElev+p.y*CatRigSpec::sinElev};
+}
 SolvedCatRig solve(const CatPose& pose, CatCoat coat = CatCoat::black);
 }
 namespace CatProjection {

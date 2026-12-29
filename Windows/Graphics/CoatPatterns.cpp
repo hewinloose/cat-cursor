@@ -139,10 +139,9 @@ struct Pattern {
         if(part>=Rig::partSkull)return coat==CatCoat::tuxedo?base:head(p,part);
         if(part==Rig::partBody)return body(p);
         if(part==Rig::partTail){
-            double u=workspace.tailU[index];
-            if(coat==CatCoat::tuxedo)return u<=.6?base:blend(base,tuxedoWhite,ramp(.71,.96,tailPosition(u,p)));
             if(coat==CatCoat::blackTabby)return base;
-            u=tailPosition(u,p);
+            const double u=tailPosition(workspace.tailU[index],p);
+            if(coat==CatCoat::tuxedo)return blend(base,tuxedoWhite,ramp(.71,.96,u));
             if(coat==CatCoat::calico){
                 double ring=ramp(.23,.37,u)*(1-ramp(.61,.75,u));
                 return blend(rgb(0x302d32),rgb(0xeb8836),ring);
@@ -226,7 +225,7 @@ bool fillPattern(ID2D1RenderTarget* target,const Path& fur,const Rig& w,const So
             int pos=j*width+i;
             auto [z,k]=hits[pos];
             if(k<0)continue;
-            Vec3 p{w.gridX0+(i+.5)/density,z*sinElev-y*cosElev,z*cosElev+y*sinElev};
+            Vec3 p=CatRigSolver::unprojectRigYDown({w.gridX0+(i+.5)/density,y,z});
             pixels[pos]=bgra(pattern.sample(w.part[k],k,p));
         }
     }

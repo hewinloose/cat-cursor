@@ -301,6 +301,22 @@ static void checkGait(){
     check(C::run,&CatPose::legFL,.145,.645);
     check(C::drag,&CatPose::legBL,.81,.31);
 }
+static void checkChaseReversal(){
+    for(int hz:{30,60,120})for(double speed:{120.,240.,360.}){
+        CatStateMachine cat({300,300},{},46);
+        const double step=1./hz;
+        for(int i=1;i<=2*hz;i++){
+            cat.updatePointerTarget({300+speed*i*step,300});
+            cat.tick(step);
+        }
+        assert(std::sin(cat.yaw)>.5);
+        for(int i=1;i<=hz/2;i++){
+            cat.updatePointerTarget({300+speed*(2-i*step),300});
+            cat.tick(step);
+        }
+        assert(std::sin(cat.yaw)<-.5);
+    }
+}
 static void checkFinePointerMotion(){
     for(int hz:{30,60,120}){
         const double step=1./hz;
@@ -326,7 +342,9 @@ static void checkFinePointerMotion(){
             cat.updatePointerTarget({300.+i,300});
             cat.tick(step);
         }
-        assert(cat.currentClip==C::walk&&cat.position.x>320);
+        // The body trails the cursor by the paw reach when facing right.
+        const auto offset=CatProjection::screenOffsetFromCenter(CatProjection::pawContactAnchor(C::walk),cat.yaw,34);
+        assert(cat.currentClip==C::walk&&std::hypot(cat.position.x+offset.x-345,cat.position.y+offset.y-300)<10);
         for(int i=1;i<=hz/2;i++){
             const double before=cat.yaw;
             cat.updatePointerTarget({345.-600*i*step,300});
@@ -519,8 +537,23 @@ static void checkLieDown(){
     for(int i=0;i<100;i++)assert(sitting.tick(dt).pose.pelvis.y<16);
     assert(sitting.currentClip==C::sleep);
 }
+static void checkTailShapes(){
+    auto pose=CatPose::rest();
+    pose.tail.lift=50*deg;
+    pose.tail.curlUp=45*deg;
+    pose.tail.ground=0;
+    const auto shortHair=CatRigSolver::solve(pose);
+    const auto longHair=CatRigSolver::solve(pose,CatCoat::ragdoll);
+    assert((longHair.tail.back()-shortHair.tail.back()).length()>1);
+    for(auto coat:{CatCoat::goldenShaded,CatCoat::silverShaded}){
+        const auto medium=CatRigSolver::solve(pose,coat);
+        assert((medium.tail.back()-shortHair.tail.back()).length()<1e-6);
+        assert(shortHair.tailRadius(6)<medium.tailRadius(6)&&medium.tailRadius(6)<longHair.tailRadius(6));
+    }
+}
 int main(){
     auto ws=std::make_unique<RigWorkspace>();int frames=0;
+    checkTailShapes();
     for(int i=0;i<17;i++){
         C clip=C(i);
         for(int j=0;j<frameCount(clip);j++){
@@ -528,12 +561,18 @@ int main(){
             auto r=CatRigSolver::solve(pose);frames++;
             assert(r.tail.size()==13 && std::isfinite(r.head.length()+r.pelvis.y+pose.root.yaw));
             for(auto pt:r.tail)assert(std::isfinite(pt.length()));
-            if(j%6==0){
-                bool hi=j%12==0;int step=hi?1:2;
-                ws->buildEllipsoids(r,pose,hi);ws->projectSupports(step);ws->evaluateSDF(hi?3.5:46./60,step,r,pose);
-                // Each ear adds an extra welding span, not a new part.
+            if(j%6!=0)continue;
+            const bool hi=j%12==0;
+            const int step=hi?1:2;
+            for(auto coat:{CatCoat::black,CatCoat::ragdoll,CatCoat::goldenShaded,CatCoat::silverShaded}){
+                const auto rig=coat==CatCoat::black?r:CatRigSolver::solve(pose,coat);
+                ws->buildEllipsoids(rig,pose,hi);
                 int mask=0;for(auto sp:ws->spans)mask|=1<<sp.part;
-                assert(mask==0x1ff&&ws->spans.size()==11&&ws->count<=160);
+                assert(mask==0x1ff&&ws->spans.size()==(coat==CatCoat::black?11u:31u));
+                assert(ws->count<=RigWorkspace::maxEllipsoids);
+                for(int k=0;k<ws->count;k++)if(ws->part[k]==RigWorkspace::partTail)
+                    assert(ws->tailU[k]>=0&&ws->tailU[k]<=1);
+                ws->projectSupports(step);ws->evaluateSDF(hi?3.5:46./60,step,rig,pose);
                 auto loops=ws->marchingSquares(ws->mergedSDF,0,1);assert(!loops.empty());
                 for(auto& loop:loops)for(double v:loop)assert(std::isfinite(v));
             }
@@ -581,6 +620,7 @@ int main(){
     assert(rest.currentClip==C::sleep);rest.updatePointerTarget({216,200});auto wake=rest.tick(dt);
     assert(wake.clip==C::wakeUp&&has(wake,CatSoundCue::wakeStretch));
     checkGait();checkGestures();checkLieDown();checkDesktopInput();
+    checkChaseReversal();
     checkFinePointerMotion();
     checkFastFollowAndNoClickSnap();
     checkYarnChase();

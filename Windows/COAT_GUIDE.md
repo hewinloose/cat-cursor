@@ -78,7 +78,7 @@ if (coat == CatCoat::sealPoint) {
     }
     if (part == Rig::partBody) return base;
     if (part == Rig::partTail) {
-        const double u = (index - tailStart) * tailStep;
+        const double u = tailPosition(workspace.tailU[index], p);
         return blend(base, dark, ramp(.08, .75, u));
     }
     return base;  // 明确四肢保持底色
@@ -98,7 +98,7 @@ if (coat == CatCoat::sealPoint) {
 
 - **位置来自真实表面。** `visibleSurface()` 为每个纹理采样点选深度最大的可见椭球。`fillPattern()` 已将它还原为三维点 `p`。在 `Pattern` 中使用这个点，不要按窗口坐标贴图，也不要再旋转一次 `yaw`。这样翻滚时背部不会变成腹部，前爪抬起时也能遮住胸纹。
 - **头与身体不是同一个坐标系。** 头部沿用 `hx/hy/hz` 逆变换，已包含缩放和挤压；耳尖的局部 `y` 可能超过 1。躯干参考 `body()` 的 `rig.spine`、`side`、`rig.back`、`along`。耳朵左右用 `partEarL/R`，不要用屏幕左右。腿 1–4 对应 `FL/FR/BL/BR`，袜口可用到该腿 `foot` 的距离，注意这不是竖直高度。
-- **取样不能依赖固定节数。** 高精度会增加耳朵截面和尾段中点。尾纹用 `tailStart/tailStep` 得到 `u`，不要把椭球数组索引直接当作第几节。小尺寸和放大预览都要检查。
+- **取样不能依赖固定节数。** 高精度会增加耳朵截面和尾段中点。尾纹用 `workspace.tailU[index]` 得到初始 `u`，再用 `tailPosition(u, p)` 按邻近尾段测距修正，不要把椭球数组索引直接当作第几节。小尺寸和放大预览都要检查。
 - **轮廓只画一次。** `drawCat()` 先得到原有 SDF（有符号距离场）轮廓，再用它裁切毛色，之后绘制脸、深度描边和特效。普通新品种只改取色规则，复用采样、裁切和遮挡，不复制骨架、改 IK 或把眼睛烘进纹理。
 
 ### 真实故障：为什么只看 Alpha 会漏掉耳根缺口？

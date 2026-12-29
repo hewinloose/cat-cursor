@@ -251,7 +251,7 @@ private:
 
     CatFrameSnapshot tickYarn(double dt);
     CatPose blendPose(const CatPose& pose, double dt);
-    void triggerClickAction(CatClip clip, float intensity);
+    bool triggerClickAction(CatClip clip, float intensity);
     void startRoll(int direction);
     void advanceScrollRoll(double dt);
     void selectLocomotionOrIdleClip(bool isMoving);
@@ -259,7 +259,6 @@ private:
     void stopRollImmediately();
     void triggerOneShot(CatClip clip, bool interruptible, double blendDuration = 0.10, double initialClipTime = 0.0);
     void switchClip(CatClip newClip, double blendDuration = 0.10, double initialClipTime = 0.0);
-    std::optional<Point> recentJitterCenter() const;
     void recordMotionSample(Point position, double speed);
     void analyzeOscillationAndShake(double dt, double rawPointerSpeed);
 
