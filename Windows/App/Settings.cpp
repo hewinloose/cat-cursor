@@ -235,8 +235,6 @@ void parseIni(std::string_view text, Settings& settings) {
             if (parseIntStrict(value, number)) settings.dot = clampDot(number);
         } else if (equalsIgnoreCase(key, "volume")) {
             if (parseIntStrict(value, number)) settings.volume = clampVolume(number);
-        } else if (equalsIgnoreCase(key, "companion")) {
-            if (parseBoolStrict(value, flag)) settings.companion = flag;
         } else if (equalsIgnoreCase(key, "audio")) {
             if (parseBoolStrict(value, flag)) settings.audio = flag;
         } else if (equalsIgnoreCase(key, "shake")) {
@@ -278,7 +276,6 @@ std::string serialize(const Settings& settings) {
     out += "size=" + std::to_string(clampSize(settings.size)) + "\n";
     out += "dot=" + std::to_string(clampDot(settings.dot)) + "\n";
     out += "volume=" + std::to_string(clampVolume(settings.volume)) + "\n";
-    out += "companion=" + std::string(boolText(settings.companion)) + "\n";
     out += "audio=" + std::string(boolText(settings.audio)) + "\n";
     out += "shake=" + std::string(boolText(settings.shake)) + "\n";
     out += "wheel=" + std::string(boolText(settings.wheel)) + "\n";
@@ -329,7 +326,6 @@ bool parseLegacyXml(std::string_view xml, Settings& settings) {
     if (extractTagValue(xml, "Size", value) && parseIntStrict(value, number)) { settings.size = clampSize(number); ++found; }
     if (extractTagValue(xml, "Dot", value) && parseIntStrict(value, number)) { settings.dot = clampDot(number); ++found; }
     if (extractTagValue(xml, "Volume", value) && parseIntStrict(value, number)) { settings.volume = clampVolume(number); ++found; }
-    if (extractTagValue(xml, "Companion", value) && parseBoolStrict(value, flag)) { settings.companion = flag; ++found; }
     if (extractTagValue(xml, "Audio", value) && parseBoolStrict(value, flag)) { settings.audio = flag; ++found; }
     if (extractTagValue(xml, "Shake", value) && parseBoolStrict(value, flag)) { settings.shake = flag; ++found; }
     if (extractTagValue(xml, "Wheel", value) && parseBoolStrict(value, flag)) { settings.wheel = flag; ++found; }

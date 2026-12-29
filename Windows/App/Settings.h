@@ -13,7 +13,7 @@ extern const YarnShortcut defaultYarnShortcut;
 
 struct Settings {
     int coat=0,size=100,dot=1,volume=65;
-    bool companion=false,audio=true,shake=true,wheel=true,reactToVolume=true,rest=true;
+    bool audio=true,shake=true,wheel=true,reactToVolume=true,rest=true;
     bool launchAtStartup=false,autoUpdate=false;
     std::optional<Point> yarnSpot; // Physical desktop pixels; unset uses the current work area's bottom right.
     YarnShortcut yarnShortcut = defaultYarnShortcut;

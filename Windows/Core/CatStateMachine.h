@@ -77,7 +77,6 @@ public:
     CatStateMachine(
         Point initialPosition = {},
         CatBehaviorConfig config = {},
-        CursorFollowMode followMode = CursorFollowMode::onPointer,
         double pixelsPerUnit = 34.0
     );
 
@@ -86,11 +85,11 @@ public:
 
     // MARK: - External Event Inputs
 
-    /// Updates the raw pointer position along with current cursor mode and render scale.
-    void updatePointer(Point pointer, CursorFollowMode followMode = CursorFollowMode::onPointer, double pixelsPerUnit = 34.0);
+    /// Updates the raw pointer position and render scale.
+    void updatePointer(Point pointer, double pixelsPerUnit = 34.0);
     /// Convenience alias keeping compatibility with simpler callers/tests.
     void updatePointerTarget(Point newTarget);
-    // A fixed play spot, independent of pointer motion and the companion offset.
+    // A fixed play spot, independent of pointer motion.
     void setYarnTarget(std::optional<Point> center, bool held = false);
     // Rebase stored desktop coordinates when crossing a per-monitor DPI boundary.
     void rebaseScreen(Point anchor, double oldToNewScale);
@@ -118,7 +117,7 @@ public:
     // MARK: - Helpers
 
     /// Computes the render-box center that places the cat's front paw contact zone directly on `pointer`.
-    static Point computeAlignedBodyCenter(Point pointer, CatClip clip, double yaw, CursorFollowMode followMode, double pixelsPerUnit);
+    static Point computeAlignedBodyCenter(Point pointer, CatClip clip, double yaw, double pixelsPerUnit);
     /// Returns the canonical upper-right resting body center for `pointer`.
     Point canonicalPerchCenter(Point pointer) const;
 
@@ -176,7 +175,6 @@ private:
 
     // MARK: - Private state
 
-    CursorFollowMode followMode = CursorFollowMode::onPointer;
     double pixelsPerUnit = 34.0;
     double clock = 0.0;
     std::optional<Point> yarnTarget;
@@ -250,7 +248,6 @@ private:
     bool blocksInteraction() const { return oneShotIs(CatClip::spinAndFall); }
     bool perchIs(PerchKind k) const { return perchState.kind == k; }
 
-    Point effectiveOrbitCenter(Point pointer) const;
     CatFrameSnapshot tickYarn(double dt);
     CatPose blendPose(const CatPose& pose, double dt);
     void triggerClickAction(CatClip clip, float intensity);

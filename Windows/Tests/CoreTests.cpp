@@ -14,7 +14,7 @@ static bool has(const CatFrameSnapshot& snap,CatSoundCue::Kind cue){
 }
 static void checkYarnPaws(){
     for(double scale:{27.6,46.,73.6})for(int hz:{30,60,120}){
-        CatStateMachine cat({}, {}, CursorFollowMode::onPointer,scale);
+        CatStateMachine cat({}, {}, scale);
         cat.setYarnTarget(Point{300,150});
         const double step=1./hz;
         auto f=cat.tick(step);
@@ -67,7 +67,7 @@ static void checkYarnPaws(){
     }
 }
 static void checkYarnChase(){
-    CatStateMachine cat({0,0},{},CursorFollowMode::companion,46);
+    CatStateMachine cat({0,0},{},46);
     cat.triggerManualClip(C::sleep);
     const Point ball{900,-500};
     cat.setYarnTarget(ball);
@@ -354,7 +354,7 @@ static void checkGestures(){
 }
 static void checkDizzyRecovery(){
     for(bool manual:{false,true}){
-        CatStateMachine cat({320,350},{},CursorFollowMode::onPointer,46);
+        CatStateMachine cat({320,350},{},46);
         DesktopDemo demo;
         if(manual)demo.start(cat,C::spinAndFall);
         else shakePointer(cat);
@@ -414,7 +414,7 @@ static void checkPlantedActions(){
 }
 static void checkRestTiming(){
     for(int hz:{30,60,120}){
-        CatStateMachine cat({320,350},{},CursorFollowMode::onPointer,46);
+        CatStateMachine cat({320,350},{},46);
         auto advance=[&]{return cat.tick(1./hz);};
         for(int i=1;i<=hz/2;i++){
             cat.updatePointerTarget({320.+600.*i/hz,350});advance();
@@ -470,7 +470,7 @@ int main(){
             assert(near(tip.x,x)&&near(tip.y,z*sin(22*deg)-79.35*cos(22*deg)));
         }
         for(C clip:{C::leftPaw,C::rightPaw,C::bothPaws,C::drag}){
-            auto center=CatStateMachine::computeAlignedBodyCenter({500,400},clip,a*deg,CursorFollowMode::onPointer,46);
+            auto center=CatStateMachine::computeAlignedBodyCenter({500,400},clip,a*deg,46);
             auto offset=CatProjection::screenOffsetFromCenter(CatProjection::pawContactAnchor(clip),a*deg,46);
             assert(near(center.x+offset.x,500)&&near(center.y+offset.y,400));
         }

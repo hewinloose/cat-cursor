@@ -93,15 +93,24 @@ static void checkUpdate(const fs::path& dir) {
     CHECK(launches == 2 && verifyUpdate(target.wstring(), hash));
 }
 
-static void checkSettings() {
+static void checkSettings(const fs::path& dir) {
     auto s = Settings::load();
     CHECK(!s.autoUpdate && !s.launchAtStartup && s.yarnShortcut == defaultYarnShortcut);
     s.autoUpdate = true;
     s.rest = false;
     s.yarnShortcut = {MOD_CONTROL | MOD_SHIFT, '8'};
     s.save();
+    const auto ini = dir / L"CatCursor" / L"settings.ini";
+    std::ofstream(ini, std::ios::app) << "companion=true\ndot=2\ncoat=6\n";
     auto copy = Settings::load();
     CHECK(copy.autoUpdate && !copy.rest && copy.yarnShortcut == s.yarnShortcut && !copy.launchAtStartup);
+    CHECK(copy.dot == 2 && copy.coat == 6);
+    copy.save();
+    {
+        std::ifstream saved(ini);
+        CHECK(saved.good());
+        for (std::string line; std::getline(saved, line); ) CHECK(!line.starts_with("companion="));
+    }
     CHECK(s.applyLaunchAtStartup(true));
     CHECK(Settings::load().launchAtStartup);
     wchar_t command[512]{}, exe[MAX_PATH]{};
@@ -133,6 +142,8 @@ static void checkPopup() {
     }, [&]{ ++githubOpens; });
     popup = &prefs;
     panel.show();
+    CHECK(!GetDlgItem(panel.hwnd(), 103)); // Retired follow-mode selector.
+    CHECK(SendDlgItemMessageW(panel.hwnd(), 104, CB_GETCOUNT, 0, 0) == 3);
     HWND gear = GetDlgItem(panel.hwnd(), 115);
     HWND stage = FindWindowExW(panel.hwnd(), nullptr, L"CatCursorPanelStage", nullptr);
     RECT a{}, b{}, intersection{};
@@ -237,7 +248,7 @@ int main() {
     int result = 0;
     try {
         checkUpdate(dir);
-        checkSettings();
+        checkSettings(dir);
         checkPopup();
         std::puts("OK: update statuses, SHA-256, consent and rollback, isolated settings and Run key, GitHub click, popup DPI and shortcuts");
     } catch (const std::exception& ex) {

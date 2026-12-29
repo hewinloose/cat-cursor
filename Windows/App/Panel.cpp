@@ -84,7 +84,6 @@ constexpr UINT32 kCoatSwatches[] = {0x191919, 0xE9852E, 0x383A45, 0xCBD4D9, 0x87
                                     0x876354, 0xD77832, 0xD79940, 0x9FAEBF,
                                     0x594038, 0xBF602D, 0x454653};
 static_assert(std::size(kCoatItems) == coatCount && std::size(kCoatSwatches) == coatCount);
-constexpr const wchar_t* kFollowItems[] = {L"对准光标", L"在旁陪伴"};
 constexpr const wchar_t* kDotItems[] = {L"关闭", L"黑白圆点", L"红色激光"};
 constexpr const wchar_t* kTabLabels[] = {L"动作", L"精灵表", L"毛线球"};
 constexpr const wchar_t* kSpeedLabels[] = {L"0.25×", L"0.5×", L"1×"};
@@ -96,7 +95,7 @@ constexpr int kClipRows[3][7] = {{0, 1, 2, 3, 4, 5, 6}, {7, 8, 9, 10, 11, -1, -1
 constexpr int kCompassSlots[9] = {0, 1, 2, 3, -1, 4, 5, 6, 7};
 
 enum : int {
-    ID_COAT = 101, ID_SIZE = 102, ID_FOLLOW = 103, ID_DOT = 104, ID_VOLUME = 105,
+    ID_COAT = 101, ID_SIZE = 102, ID_DOT = 104, ID_VOLUME = 105,
     ID_AUDIO = 106, ID_REACT = 107, ID_SHAKE = 108, ID_WHEEL = 109, ID_REST = 110,
     ID_PREFERENCES = 115
 };
@@ -176,9 +175,9 @@ struct Panel::Impl {
 
     // Native controls.
     HWND title_ = nullptr, subtitle_ = nullptr, section1_ = nullptr, section2_ = nullptr;
-    HWND coatLabel_ = nullptr, sizeLabel_ = nullptr, followLabel_ = nullptr, dotLabel_ = nullptr, volumeLabel_ = nullptr;
+    HWND coatLabel_ = nullptr, sizeLabel_ = nullptr, dotLabel_ = nullptr, volumeLabel_ = nullptr;
     HWND valueSize_ = nullptr, valueVolume_ = nullptr;
-    HWND coatCombo_ = nullptr, followCombo_ = nullptr, dotCombo_ = nullptr;
+    HWND coatCombo_ = nullptr, dotCombo_ = nullptr;
     HWND sizeSlider_ = nullptr, volumeSlider_ = nullptr;
     HWND audioCheck_ = nullptr, reactCheck_ = nullptr, shakeCheck_ = nullptr, wheelCheck_ = nullptr, restCheck_ = nullptr;
     HWND preferencesButton_ = nullptr;
@@ -481,13 +480,11 @@ struct Panel::Impl {
         set(section2_, sectionFont_);
         set(coatLabel_, bodyFont_);
         set(sizeLabel_, bodyFont_);
-        set(followLabel_, bodyFont_);
         set(dotLabel_, bodyFont_);
         set(volumeLabel_, bodyFont_);
         set(valueSize_, valueFont_);
         set(valueVolume_, valueFont_);
         set(coatCombo_, bodyFont_);
-        set(followCombo_, bodyFont_);
         set(dotCombo_, bodyFont_);
         set(audioCheck_, bodyFont_);
         set(reactCheck_, bodyFont_);
@@ -504,11 +501,10 @@ struct Panel::Impl {
         };
         title_ = makeStatic(L"Cat Cursor", SS_LEFT | SS_CENTERIMAGE);
         subtitle_ = makeStatic(L"桌面伴侣  ·  设置与动作预览", SS_LEFT | SS_CENTERIMAGE);
-        section1_ = makeStatic(L"外观与跟随", SS_LEFT | SS_CENTERIMAGE);
+        section1_ = makeStatic(L"外观与目标点", SS_LEFT | SS_CENTERIMAGE);
         section2_ = makeStatic(L"声音与互动", SS_LEFT | SS_CENTERIMAGE);
         coatLabel_ = makeStatic(L"毛色", SS_LEFT | SS_CENTERIMAGE);
         sizeLabel_ = makeStatic(L"大小", SS_LEFT | SS_CENTERIMAGE);
-        followLabel_ = makeStatic(L"跟随方式", SS_LEFT | SS_CENTERIMAGE);
         dotLabel_ = makeStatic(L"目标点", SS_LEFT | SS_CENTERIMAGE);
         volumeLabel_ = makeStatic(L"音量", SS_LEFT | SS_CENTERIMAGE);
         valueSize_ = makeStatic(L"100%", SS_RIGHT | SS_CENTERIMAGE);
@@ -521,7 +517,6 @@ struct Panel::Impl {
             return c;
         };
         coatCombo_ = makeCombo(ID_COAT, kCoatItems, coatCount);
-        followCombo_ = makeCombo(ID_FOLLOW, kFollowItems, 2);
         dotCombo_ = makeCombo(ID_DOT, kDotItems, 3);
 
         auto makeSlider = [&](int id, int lo, int hi) -> HWND {
@@ -570,26 +565,24 @@ struct Panel::Impl {
         place(title_, 24, 13, 320, 36);
         place(subtitle_, 25, 50, 340, 20);
         place(section1_, 25, 93, 260, 20);
-        const float rowCoat = 120, rowSize = 158, rowFollow = 196, rowDot = 234;
+        const float rowCoat = 120, rowSize = 158, rowDot = 196;
         place(coatLabel_, 25, rowCoat + 5, 80, 20);
         place(coatCombo_, 108, rowCoat + 2, 212, 350);
         place(sizeLabel_, 25, rowSize + 5, 80, 20);
         place(sizeSlider_, 108, rowSize - 1, 154, 30);
         place(valueSize_, 266, rowSize + 5, 54, 20);
-        place(followLabel_, 25, rowFollow + 5, 80, 20);
-        place(followCombo_, 108, rowFollow + 2, 212, 200);
         place(dotLabel_, 25, rowDot + 5, 80, 20);
         place(dotCombo_, 108, rowDot + 2, 212, 200);
-        place(section2_, 25, 281, 260, 20);
-        const float rowVol = 312;
+        place(section2_, 25, 243, 260, 20);
+        const float rowVol = 274;
         place(volumeLabel_, 25, rowVol + 5, 80, 20);
         place(volumeSlider_, 108, rowVol - 1, 154, 30);
         place(valueVolume_, 266, rowVol + 5, 54, 20);
-        place(audioCheck_, 24, 350, 140, 24);
-        place(reactCheck_, 168, 350, 152, 24);
-        place(shakeCheck_, 24, 380, 140, 24);
-        place(wheelCheck_, 168, 380, 152, 24);
-        place(restCheck_, 24, 410, 140, 24);
+        place(audioCheck_, 24, 312, 140, 24);
+        place(reactCheck_, 168, 312, 152, 24);
+        place(shakeCheck_, 24, 342, 140, 24);
+        place(wheelCheck_, 168, 342, 152, 24);
+        place(restCheck_, 24, 372, 140, 24);
         place(preferencesButton_, 24, ch - 58, 34, 34);
 
         constexpr float sx = 340, sy = 92;
@@ -612,13 +605,12 @@ struct Panel::Impl {
             FillRect(dc, &bar, accentBrush_);
         };
         accent(97);
-        accent(285);
+        accent(247);
     }
 
     void syncControls() {
         if (!coatCombo_) return;
         SendMessageW(coatCombo_, CB_SETCURSEL, settings_.coat, 0);
-        SendMessageW(followCombo_, CB_SETCURSEL, settings_.companion ? 1 : 0, 0);
         SendMessageW(dotCombo_, CB_SETCURSEL, static_cast<WPARAM>(clampInt(settings_.dot, 0, 2)), 0);
         SendMessageW(sizeSlider_, TBM_SETPOS, TRUE, static_cast<LPARAM>(clampInt(settings_.size, 60, 160)));
         SendMessageW(volumeSlider_, TBM_SETPOS, TRUE, static_cast<LPARAM>(clampInt(settings_.volume, 0, 100)));
@@ -651,18 +643,6 @@ struct Panel::Impl {
                 settings_.coat = sel;
                 if (stage_) InvalidateRect(stage_, nullptr, FALSE);
                 if (changed_) changed_();
-            }
-            break;
-        }
-        case ID_FOLLOW: {
-            if (code != CBN_SELCHANGE) break;
-            int sel = static_cast<int>(SendMessageW(followCombo_, CB_GETCURSEL, 0, 0));
-            if (sel >= 0 && sel < 2) {
-                bool v = sel == 1;
-                if (settings_.companion != v) {
-                    settings_.companion = v;
-                    if (changed_) changed_();
-                }
             }
             break;
         }

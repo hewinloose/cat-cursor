@@ -25,12 +25,6 @@ inline double strikeDuration(CatClip clip) {
     return clip == CatClip::bothPaws ? 0.45 : 0.36;
 }
 
-/// Swift `CursorFollowMode.offsetPoints`: screen-space extra offset applied on top of paw alignment.
-inline Point followModeOffset(CursorFollowMode mode) {
-    if (mode == CursorFollowMode::companion) return Point{28.0, -22.0};
-    return Point{0.0, 0.0};
-}
-
 /// Smooth C2 quintic easing (`lV` in `controller.js`).
 inline double smoothQuintic(double x) {
     const double u = clampRange(x, 0.0, 1.0);
@@ -82,17 +76,15 @@ inline CatSoundCue cue(CatSoundCue::Kind kind, double value = 1.0) {
 CatStateMachine::CatStateMachine(
     Point initialPosition,
     CatBehaviorConfig config,
-    CursorFollowMode followMode,
     double pixelsPerUnit
 ) {
     pointerPosition = initialPosition;
     previousPointerPosition = initialPosition;
     restAnchorPointer = initialPosition;
     sitAnchorPointer = initialPosition;
-    this->followMode = followMode;
     this->pixelsPerUnit = pixelsPerUnit;
     this->config = config;
-    const Point aligned = computeAlignedBodyCenter(initialPosition, CatClip::idle, canonicalRestYaw, followMode, pixelsPerUnit);
+    const Point aligned = computeAlignedBodyCenter(initialPosition, CatClip::idle, canonicalRestYaw, pixelsPerUnit);
     position = aligned;
     targetPosition = aligned;
     lastFootScalePPU = pixelsPerUnit;
@@ -101,14 +93,13 @@ CatStateMachine::CatStateMachine(
 
 // MARK: - External Event Inputs
 
-void CatStateMachine::updatePointer(Point pointer, CursorFollowMode followMode, double pixelsPerUnit) {
+void CatStateMachine::updatePointer(Point pointer, double pixelsPerUnit) {
     pointerPosition = pointer;
-    this->followMode = followMode;
     this->pixelsPerUnit = pixelsPerUnit;
 }
 
 void CatStateMachine::updatePointerTarget(Point newTarget) {
-    updatePointer(newTarget, followMode, pixelsPerUnit);
+    updatePointer(newTarget, pixelsPerUnit);
 }
 
 void CatStateMachine::rebaseScreen(Point anchor, double oldToNewScale) {
@@ -494,7 +485,7 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
     } else if (pendingClick) {
         // Sprint straight toward the dot to execute the click right on top of it (`e3_farclick`)!
         const PendingClick pending = *pendingClick;
-        const Point clickAnchorCenter = computeAlignedBodyCenter(pointerPosition, pending.clip, yaw, followMode, pixelsPerUnit);
+        const Point clickAnchorCenter = computeAlignedBodyCenter(pointerPosition, pending.clip, yaw, pixelsPerUnit);
         const double dx = clickAnchorCenter.x - position.x;
         const double dy = clickAnchorCenter.y - position.y;
         const double dist = std::hypot(dx, dy);
@@ -603,7 +594,7 @@ CatFrameSnapshot CatStateMachine::tick(double rawDt) {
         }
 
         // Always align anchor to CURRENT `yaw` (never jump directly to `canonicalRestYaw`)
-        targetPosition = computeAlignedBodyCenter(pointerPosition, currentClip, yaw, followMode, pixelsPerUnit);
+        targetPosition = computeAlignedBodyCenter(pointerPosition, currentClip, yaw, pixelsPerUnit);
 
         // Freeze body position during sleep deadzone or in-place wake-up stretch
         if (!suppressedBySleepDeadzone && !oneShotIs(CatClip::wakeUp)) {
@@ -881,23 +872,14 @@ CatPose CatStateMachine::blendPose(const CatPose& pose, double dt) {
     return lastEvaluatedPose;
 }
 
-Point CatStateMachine::computeAlignedBodyCenter(Point pointer, CatClip clip, double yaw, CursorFollowMode followMode, double pixelsPerUnit) {
+Point CatStateMachine::computeAlignedBodyCenter(Point pointer, CatClip clip, double yaw, double pixelsPerUnit) {
     const Vec3 anchor3D = CatProjection::pawContactAnchor(clip);
     const Point pawOffset = CatProjection::screenOffsetFromCenter(anchor3D, yaw, pixelsPerUnit);
-    const Point extra = followModeOffset(followMode);
-    const double scaleFactor = pixelsPerUnit / 34.0;
-    return Point{pointer.x - pawOffset.x + extra.x * scaleFactor, pointer.y - pawOffset.y + extra.y * scaleFactor};
+    return Point{pointer.x - pawOffset.x, pointer.y - pawOffset.y};
 }
 
 Point CatStateMachine::canonicalPerchCenter(Point pointer) const {
-    return computeAlignedBodyCenter(pointer, CatClip::idle, canonicalRestYaw, followMode, pixelsPerUnit);
-}
-
-Point CatStateMachine::effectiveOrbitCenter(Point pointer) const {
-    // Kept for Swift parity (`effectiveOrbitCenter(for:)` is likewise unused there).
-    const Point extra = followModeOffset(followMode);
-    const double scaleFactor = pixelsPerUnit / 34.0;
-    return Point{pointer.x + extra.x * scaleFactor, pointer.y + extra.y * scaleFactor};
+    return computeAlignedBodyCenter(pointer, CatClip::idle, canonicalRestYaw, pixelsPerUnit);
 }
 
 void CatStateMachine::triggerClickAction(CatClip clip, float intensity) {
@@ -909,7 +891,7 @@ void CatStateMachine::triggerClickAction(CatClip clip, float intensity) {
     perchState = PerchState{PerchKind::none, 0.0};
     stopRollImmediately();
 
-    const Point clickCenter = computeAlignedBodyCenter(pointerPosition, clip, yaw, followMode, pixelsPerUnit);
+    const Point clickCenter = computeAlignedBodyCenter(pointerPosition, clip, yaw, pixelsPerUnit);
     const double dist = std::hypot(clickCenter.x - position.x, clickCenter.y - position.y);
     if (dist > 42.0) {
         // Far-away click (`e3_farclick`): dash straight to the dot and strike on arrival!
@@ -1240,12 +1222,9 @@ Point CatStateMachine::groundRigToScreenPos(double gx, double gz) const {
 }
 
 CatStateMachine::GroundCoord CatStateMachine::pointerToGroundRig(Point pointer) const {
-    const Point extra = followModeOffset(followMode);
-    const double scaleFactor = pixelsPerUnit / 34.0;
-    const Point targetPt{pointer.x + extra.x * scaleFactor, pointer.y + extra.y * scaleFactor};
     const double rigS = CatProjection::rigScale(pixelsPerUnit);
     const double sinE = CatRigSpec::sinElev;
-    return GroundCoord{targetPt.x / rigS, -targetPt.y / (rigS * sinE)};
+    return GroundCoord{pointer.x / rigS, -pointer.y / (rigS * sinE)};
 }
 
 void CatStateMachine::resetFootTrackers() {

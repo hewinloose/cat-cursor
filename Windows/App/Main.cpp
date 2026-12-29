@@ -47,7 +47,7 @@ class Desktop {
     YarnWindow yarn{settings};
     int yarnHotkeyId=0;
     Screen screen;
-    CatStateMachine brain{screen.pointer(),config(),mode(),ppu()};
+    CatStateMachine brain{screen.pointer(),config(),ppu()};
     WheelInput wheel;
     DesktopDemo demo;
     Point pointer(){
@@ -70,7 +70,6 @@ class Desktop {
     double dotScale=0;
     int dotStyle=0;
     CatBehaviorConfig config()const{return {settings.reactToVolume,settings.shake,settings.wheel,settings.rest};}
-    CursorFollowMode mode()const{return settings.companion?CursorFollowMode::companion:CursorFollowMode::onPointer;}
     double ppu()const{return 46.*settings.size/100;}
     void notify(DWORD op){
         lstrcpynW(tray.szTip,paused?L"Cat Cursor · 已暂停":L"Cat Cursor · 单击设置，右键菜单",ARRAYSIZE(tray.szTip));
@@ -88,7 +87,7 @@ class Desktop {
     void stopYarn(){
         if(!yarn.active())return;
         yarn.stop();
-        brain.updatePointer(pointer(),mode(),ppu());
+        brain.updatePointer(pointer(),ppu());
         brain.setYarnTarget(std::nullopt);
     }
     void toggleYarn(){
@@ -233,7 +232,7 @@ class Desktop {
         auto p=pointer();
         if(flags&(RI_MOUSE_LEFT_BUTTON_DOWN|RI_MOUSE_RIGHT_BUTTON_DOWN|RI_MOUSE_MIDDLE_BUTTON_DOWN|RI_MOUSE_WHEEL|RI_MOUSE_HWHEEL))demo.cancel();
         // Like the Swift local + global monitors, process panel input here exactly once.
-        brain.updatePointer(p,mode(),ppu());
+        brain.updatePointer(p,ppu());
         if(flags&RI_MOUSE_LEFT_BUTTON_DOWN)left.press(brain,p,!panel||panel->allowsDragAtCursor());
         else if(left.down&&(m.lLastX||m.lLastY))left.move(brain,p);
         if(flags&RI_MOUSE_RIGHT_BUTTON_DOWN)brain.handleRightClick();
@@ -276,7 +275,7 @@ class Desktop {
         if(yarn.active())yarn.update();
         auto p=pointer();
         if((left.down||brain.isDragging)&&!(GetAsyncKeyState(VK_LBUTTON)&0x8000))release();
-        brain.updatePointer(p,mode(),ppu());
+        brain.updatePointer(p,ppu());
         if(yarn.active())brain.setYarnTarget(screen.logical(yarn.target()),yarn.dragging());
         if(now-lastVolume>=std::chrono::milliseconds(100)){
             lastVolume=now;float v=0;bool mute=false;

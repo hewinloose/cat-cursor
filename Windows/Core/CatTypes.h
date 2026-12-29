@@ -13,7 +13,6 @@ enum class CatCoat {
     siamese, abyssinian, blackTabby
 };
 inline constexpr int coatCount = int(CatCoat::blackTabby) + 1;
-enum class CursorFollowMode { onPointer, companion };
 inline constexpr double duration(CatClip c) {
     constexpr double seconds[]={4,.72,.44,4,3.2,2.1,3.6,2.8,.42,.42,.52,.72,3.6,2.6,2.8,1.1,.64};
     return seconds[int(c)];
