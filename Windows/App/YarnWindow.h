@@ -18,6 +18,7 @@ class YarnWindow {
 public:
     explicit YarnWindow(Settings& settings);
     ~YarnWindow();
+    HWND hwnd() const { return window; }
     bool active() const { return playing; }
     bool dragging() const { return held; }
     POINT target() const { return spot; }

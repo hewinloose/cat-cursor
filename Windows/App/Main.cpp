@@ -261,13 +261,15 @@ class Desktop {
     }
     void keepLayersOnTop(){
         if(!IsWindowVisible(overlay))return;
-        const bool showDot=IsWindowVisible(dot);
-        const HWND front=showDot?dot:overlay;
-        if(!GetWindow(front,GW_HWNDPREV)&&(!showDot||GetWindow(dot,GW_HWNDNEXT)==overlay))return;
+        // Yarn replaces the pointer dot while playing. Both belong above the cat.
+        const HWND marker=yarn.active()?yarn.hwnd():dot;
+        const bool showMarker=IsWindowVisible(marker);
+        const HWND front=showMarker?marker:overlay;
+        if(!GetWindow(front,GW_HWNDPREV)&&(!showMarker||GetWindow(marker,GW_HWNDNEXT)==overlay))return;
         // Shell menus and other topmost windows can move ahead of an already topmost layer.
         constexpr UINT flags=SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE;
-        SetWindowPos(overlay,HWND_TOPMOST,0,0,0,0,flags);
-        if(showDot)SetWindowPos(dot,HWND_TOPMOST,0,0,0,0,flags);
+        SetWindowPos(front,HWND_TOPMOST,0,0,0,0,flags);
+        if(showMarker)SetWindowPos(overlay,marker,0,0,0,0,flags);
     }
     void tick(){
         if(paused)return;
