@@ -194,20 +194,21 @@ void RigWorkspace::buildEllipsoids(const SolvedCatRig& rig, const CatPose& pose,
     spans.push_back(Span{partBody, startIdx, count - 1, 0});
     chestAt = startIdx + uSteps;
     if (rig.longHair) {
-        // Three tapered tufts follow the chest, independently of the legs.
-        auto chestTuft = [&](Vec3 from, Vec3 to, double radius) {
-            const int start = count;
-            for (int j = 0; j <= 4; ++j) {
-                const double t = j * 0.25;
-                addSphere(partBody, from.lerped(to, t) - s1 * (1.5 * t * t),
-                          radius * (1 - 0.70 * std::pow(t, 1.5)), rootY);
+        // A soft hanging center and two shorter, flared layers on each side.
+        auto chestTuft = [&](Vec3 from, Vec3 to, double radius, bool center = false) {
+            const int start = count, steps = center ? 4 : 2;
+            for (int j = 0; j <= steps; ++j) {
+                const double t = double(j) / steps;
+                const double taper = center ? 0.82 * std::pow(t, 1.55) : 0.935 * t;
+                addSphere(partBody, from.lerped(to, t) - s1 * (1.5 * t * t), radius * (1 - taper), rootY);
             }
-            spans.push_back({partBody, start, count - 1, 0});
+            spans.push_back({partBody, start, count - 1, 0, true});
         };
         const Vec3 bib = rig.chest + s2 * 11;
-        chestTuft(bib + s1 * 2, bib + s2 * 8 - s1 * 12, 10.5);
+        chestTuft(bib + s1 * 2, bib + s2 * 9 - s1 * 13.5, 10.5, true);
         for (double side : {-1., 1.}) {
-            chestTuft(bib + s0 * (side * 8) + s1 * 3, bib + s0 * (side * 11) + s2 * 5 - s1 * 8, 7.8);
+            chestTuft(bib + s0 * (side * 8) + s1 * 3, bib + s0 * (side * 17.8) + s2 * 8 - s1 * 3.2, 7.8);
+            chestTuft(bib + s0 * (side * 7.5) - s1 * 0.5, bib + s0 * (side * 13.8) + s2 * 9.4 - s1 * 10.4, 7.5);
         }
     }
 
@@ -336,7 +337,6 @@ void RigWorkspace::buildEllipsoids(const SolvedCatRig& rig, const CatPose& pose,
     const double len = std::hypot(upAxis.x, upAxis.y);
     const double c = len > 1e-6 ? -upAxis.y / len : 1;
     const double s = len > 1e-6 ? upAxis.x / len : 0;
-    int tip = 0;
     auto headTuft = [&](int k, double side, double offset, double width, double reach, double sweep) {
         const double xx = c*c*cxx[k] + 2*c*s*cxy[k] + s*s*cyy[k];
         const double yy = s*s*cxx[k] - 2*c*s*cxy[k] + c*c*cyy[k];
@@ -357,8 +357,7 @@ void RigWorkspace::buildEllipsoids(const SolvedCatRig& rig, const CatPose& pose,
                             depth*CatRigSpec::cosElev + y*CatRigSpec::sinElev};
             addSphere(part[k], p, width * (1 - 0.935 * std::pow(t, 1.48)), std::nullopt);
         }
-        spans.push_back({part[k], start, count - 1, 0});
-        furTips.at(tip++) = count - 1;
+        spans.push_back({part[k], start, count - 1, 0, true});
     };
     // Ease across the ear cross-section in profile rather than switching sides in one frame.
     const auto across = CatRigSolver::projectRigYDown(hx);
@@ -695,7 +694,9 @@ void RigWorkspace::evaluateSDF(double scale, int dirStep, const SolvedCatRig& ri
         // Reuse the idle blur buffer for local sharpening. Overlapping tips
         // use the strongest weight, not a second sharpening pass.
         std::fill_n(blurTmp.begin(), total, 0.f);
-        for (int k : furTips) {
+        for (const auto& span : spans) {
+            if (!span.sharpenTip) continue;
+            const int k = span.b;
             const int left = std::max(0, int((cx[k] - 7 - x0) / step));
             const int right = std::min(gw - 1, int((cx[k] + 7 - x0) / step));
             const int top = std::max(0, int((cy[k] - 7 - y0) / step));
