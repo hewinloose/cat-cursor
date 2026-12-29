@@ -31,13 +31,14 @@ struct SolvedCatRig {
     Vec3 mid,neckCtl,back;
     double up,spineLen;
     Vec3 headPoint(double x,double y,double z)const;
-    static double tailRadius(double index);
+    bool longHair = false;
+    double tailRadius(double index) const;
 };
 struct Projected {double x,y,depth;};
 namespace CatRigSolver {
 EarSlice earSlice(double side,CatPose::Ear ear,double depth);
 Projected projectRigYDown(Vec3 v);
-SolvedCatRig solve(const CatPose& pose);
+SolvedCatRig solve(const CatPose& pose, CatCoat coat = CatCoat::black);
 }
 namespace CatProjection {
 inline constexpr double renderAnchorYFactor=.56;

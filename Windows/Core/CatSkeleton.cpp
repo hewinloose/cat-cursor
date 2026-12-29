@@ -25,7 +25,11 @@ Vec3 CatRootFrame::pt(Vec3 v) const {
 Vec3 SolvedCatRig::headPoint(double x,double y,double z) const {
     return head+headAxisX*x+headAxisY*y+headAxisZ*z;
 }
-double SolvedCatRig::tailRadius(double index) {return tailR0+(tailR1-tailR0)*pow(index/tailN,.9);}
+double SolvedCatRig::tailRadius(double index) const {
+    const double u=index/tailN;
+    if(longHair) return tailR0+1.3*u+4.25*pow(std::sin(pi*u),.82);
+    return tailR0+(tailR1-tailR0)*pow(u,.9);
+}
 
 Point CatProjection::screenOffsetFromCenter(Vec3 v,double yaw,double ppu,double roll,double pitch,Vec3 offset) {
     if(std::abs(roll)>1e-5) v=v.rotatedZ(roll);
@@ -68,7 +72,17 @@ static std::pair<Vec3,Vec3> solveTwoBoneIK(Vec3 hip,Vec3 target,double a,double 
     return {hip+dir*along+pole*sqrt(max(0.,a*a-along*along)),target};
 }
 
-static void solveTail(SolvedCatRig& rig,const CatPose::TailParams& t,Vec3 base,Vec3 fwd) {
+static void solveTail(SolvedCatRig& rig,CatPose::TailParams t,Vec3 base,Vec3 fwd) {
+    if(rig.longHair){
+        // Bend raised tails into a plume, fading back to the authored motion
+        // for low, extended or near-vertical poses (running, sleeping, jumping).
+        const double plume=smooth(30*deg,44*deg,t.lift)*(1-smooth(60*deg,85*deg,t.lift))
+                          *smooth(15*deg,45*deg,t.curlUp);
+        t.lift-=28*deg*plume;
+        t.curlUp+=66*deg*plume;
+        t.side+=33*deg*plume;
+        t.curlSide*=1-.85*plume;
+    }
     const auto& frame=rig.frame;
     constexpr double step=tailLen/tailN;
     const double c=cos(t.lift),s=sin(t.lift),ground=clamp(t.ground,0.,1.);
@@ -78,7 +92,7 @@ static void solveTail(SolvedCatRig& rig,const CatPose::TailParams& t,Vec3 base,V
     const double len=hypot(initial.x,initial.z);
     Vec3 horizontal=len>.05?Vec3{initial.x/len,0,initial.z/len}:Vec3{0,0,1};
     auto& start=rig.tail[0]; start=frame.pt(base);
-    start.y=max(start.y,start.y+(frame.rootY+SolvedCatRig::tailRadius(0)-start.y)*ground);
+    start.y=max(start.y,start.y+(frame.rootY+rig.tailRadius(0)-start.y)*ground);
     double lastWave=0;
     for(int i=1;i<=tailN;++i){
         const double u=double(i)/tailN,wave=t.wave*sin(t.phase-3.6*u)*(.15+.85*u);
@@ -90,7 +104,7 @@ static void solveTail(SolvedCatRig& rig,const CatPose::TailParams& t,Vec3 base,V
         up=(up-tangent*up.dot(tangent)).normalized();
         const Vec3 prev=rig.tail[i-1];
         Vec3 next=prev+tangent*step;
-        const double floorY=frame.rootY+SolvedCatRig::tailRadius(i);
+        const double floorY=frame.rootY+rig.tailRadius(i);
         if(ground>0 && next.y<floorY){
             const Vec3 raw=next,rawUp=up;
             const double pen=min(1.,(floorY-next.y)/step);
@@ -116,8 +130,9 @@ static void solveTail(SolvedCatRig& rig,const CatPose::TailParams& t,Vec3 base,V
     }
 }
 
-SolvedCatRig solve(const CatPose& p) {
+SolvedCatRig solve(const CatPose& p, CatCoat coat) {
     SolvedCatRig r;
+    r.longHair=coat==CatCoat::ragdoll;
     auto& frame=r.frame;
     frame=CatRootFrame(p.root);
     const Vec3 pelvis{p.pelvis.x,p.pelvis.y,p.pelvis.z},chest{p.chest.x,p.chest.y,p.chest.z};

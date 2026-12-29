@@ -1,5 +1,6 @@
 #include "RigWorkspace.h"
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 
 namespace cat {
@@ -51,6 +52,7 @@ int RigWorkspace::pushEllipsoid(
     double inYZ,
     double inZZ,
     std::optional<double> floorY) {
+    assert(count < maxEllipsoids);
     const int idx = count;
     count += 1;
     double y = inXX, f = inXY, k = inXZ, a = inYY, i = inYZ, h = inZZ;
@@ -179,14 +181,35 @@ void RigWorkspace::buildEllipsoids(const SolvedCatRig& rig, const CatPose& pose,
     for (int ii = 0; ii <= uSteps; ++ii) {
         const double u = double(ii) / double(uSteps);
         const double r = (1 - u) * (1 - u) * rPelvis + 2 * u * (1 - u) * rMid + u * u * rChest;
-        addSphere(partBody, Vec3::bezier(rig.pelvis, rig.mid, rig.chest, u), r, rootY);
+        Vec3 center = Vec3::bezier(rig.pelvis, rig.mid, rig.chest, u);
+        if (rig.longHair) center = center - s1 * 0.7;
+        addSphere(partBody, center, r + (rig.longHair ? 1.65 : 0), rootY);
     }
     for (int ii = 1; ii <= dSteps; ++ii) {
         const double u = double(ii) / double(dSteps);
-        addSphere(partBody, Vec3::bezier(rig.chest, rig.neckCtl, rig.head, u), mix(rChest, rNeck, std::sqrt(u)), rootY);
+        const double r = mix(rChest, rNeck, std::sqrt(u));
+        addSphere(partBody, Vec3::bezier(rig.chest, rig.neckCtl, rig.head, u),
+                  r + (rig.longHair ? 2.6 * (1 - u) : 0), rootY);
     }
     spans.push_back(Span{partBody, startIdx, count - 1, 0});
     chestAt = startIdx + uSteps;
+    if (rig.longHair) {
+        // Three tapered tufts follow the chest, independently of the legs.
+        auto chestTuft = [&](Vec3 from, Vec3 to, double radius) {
+            const int start = count;
+            for (int j = 0; j <= 4; ++j) {
+                const double t = j * 0.25;
+                addSphere(partBody, from.lerped(to, t) - s1 * (1.5 * t * t),
+                          radius * (1 - 0.70 * std::pow(t, 1.5)), rootY);
+            }
+            spans.push_back({partBody, start, count - 1, 0});
+        };
+        const Vec3 bib = rig.chest + s2 * 11;
+        chestTuft(bib + s1 * 2, bib + s2 * 8 - s1 * 12, 10.5);
+        for (double side : {-1., 1.}) {
+            chestTuft(bib + s0 * (side * 8) + s1 * 3, bib + s0 * (side * 11) + s2 * 5 - s1 * 8, 7.8);
+        }
+    }
 
     // 2. 4 Articulated Legs & Feet (`1..4`)
     const SolvedLeg* legs[4] = {&rig.legFL, &rig.legFR, &rig.legBL, &rig.legBR};
@@ -207,7 +230,8 @@ void RigWorkspace::buildEllipsoids(const SolvedCatRig& rig, const CatPose& pose,
         for (int k = 0; k <= legSteps; ++k) {
             const double u = double(k) / double(legSteps);
             const double rad = (1 - u) * (1 - u) * r0 + 2 * u * (1 - u) * r1 + u * u * r2;
-            addSphere(partId, Vec3::bezier(rootAnchor, ctrl, leg.paw, u), rad, rootY);
+            const double extra = rig.longHair && !leg.isFront ? 1.2 * (1 - u * u) : 0;
+            addSphere(partId, Vec3::bezier(rootAnchor, ctrl, leg.paw, u), rad + extra, rootY);
         }
         const Vec3 dirW = frame.vec(leg.dir);
         const double f0Sq = CatRigSpec::bodyFoot.x * CatRigSpec::bodyFoot.x;
@@ -232,7 +256,7 @@ void RigWorkspace::buildEllipsoids(const SolvedCatRig& rig, const CatPose& pose,
     startIdx = count;
     const int tailN = CatRigSpec::tailN;
     for (int i = 0; i <= tailN; ++i) {
-        addSphere(partTail, rig.tail[i], SolvedCatRig::tailRadius(double(i)), std::nullopt);
+        addSphere(partTail, rig.tail[i], rig.tailRadius(i), std::nullopt);
         if (hi && i < tailN) {
             const Vec3 pPrev = rig.tail[std::max(0, i - 1)];
             const Vec3 pCur = rig.tail[i];
@@ -243,7 +267,7 @@ void RigWorkspace::buildEllipsoids(const SolvedCatRig& rig, const CatPose& pose,
                 (9.0 * (pCur.y + pNext.y) - pPrev.y - pNext2.y) / 16.0,
                 (9.0 * (pCur.z + pNext.z) - pPrev.z - pNext2.z) / 16.0
             };
-            addSphere(partTail, midPt, SolvedCatRig::tailRadius(double(i) + 0.5), std::nullopt);
+            addSphere(partTail, midPt, rig.tailRadius(i + 0.5), std::nullopt);
         }
     }
     spans.push_back(Span{partTail, startIdx, count - 1, 1});
@@ -253,9 +277,9 @@ void RigWorkspace::buildEllipsoids(const SolvedCatRig& rig, const CatPose& pose,
     const Vec3 hy = rig.headAxisY;
     const Vec3 hz = rig.headAxisZ;
     const Vec3 sk = CatRigSpec::skull;
-    startIdx = count;
+    const int skull = count;
     addOriented(partSkull, rig.head, hx, hy, hz, sk.x, sk.y, sk.z);
-    spans.push_back(Span{partSkull, startIdx, count - 1, 2});
+    spans.push_back(Span{partSkull, skull, count - 1, 2});
 
     // 5. Ears (`EARL = 7`, `EARR = 8`) + skull base weld
     struct EarSpec {
@@ -268,10 +292,12 @@ void RigWorkspace::buildEllipsoids(const SolvedCatRig& rig, const CatPose& pose,
         {partEarR, -1.0, &pose.earR}
     };
     const int earSteps = hi ? 12 : 6;
+    int earStart[2];
     for (const EarSpec& spec : earSpecs) {
         const int partId = spec.partId;
         const CatPose::Ear& earParam = *spec.ear;
         startIdx = count;
+        earStart[partId - partEarL] = startIdx;
         for (int d = 0; d < earSteps; ++d) {
             const double u = double(d) / double(earSteps - 1);
             const double wa = CatRigSpec::earH * (0.4 * u + 0.6 * u * u);
@@ -300,6 +326,50 @@ void RigWorkspace::buildEllipsoids(const SolvedCatRig& rig, const CatPose& pose,
         const int weldStart = count - 1;
         addOriented(partSkull, rig.head, hx, hy, hz, sk.x * 0.995, sk.y * 0.995, sk.z * 0.995);
         spans.push_back(Span{partId, weldStart, count - 1, 0});
+    }
+
+    if (!rig.longHair) return;
+
+    // Work in screen axes aligned to the head. The edge of each projected
+    // ellipse anchors the fur even when the face turns away or rolls over.
+    const auto upAxis = CatRigSolver::projectRigYDown(hy);
+    const double len = std::hypot(upAxis.x, upAxis.y);
+    const double c = len > 1e-6 ? -upAxis.y / len : 1;
+    const double s = len > 1e-6 ? upAxis.x / len : 0;
+    int tip = 0;
+    auto headTuft = [&](int k, double side, double offset, double width, double reach, double sweep) {
+        const double xx = c*c*cxx[k] + 2*c*s*cxy[k] + s*s*cyy[k];
+        const double yy = s*s*cxx[k] - 2*c*s*cxy[k] + c*c*cyy[k];
+        const double xy = c*s*(cyy[k] - cxx[k]) + (c*c - s*s)*cxy[k];
+        const double halfWidth = std::sqrt(std::max(0., (xx - xy*xy/yy) * (1 - offset*offset/yy)));
+        const double edge = xy*offset/yy + side*halfWidth;
+        const double dx = c*edge - s*offset, dy = s*edge + c*offset;
+        const double z = cz[k] + dzx[k]*dx + dzy[k]*dy;
+        const int start = count;
+        for (int j = 0; j < 4; ++j) {
+            const double t = j / 3.;
+            const double out = side * (-0.55*width + reach*(0.72*t + 0.28*t*t));
+            const double down = sweep * (1.24*t - 0.24*t*t);
+            const double x = cx[k] + dx + c*out - s*down;
+            const double y = cy[k] + dy + s*out + c*down;
+            const double depth = z + 0.25*width*(1 - t);
+            const Vec3 p{x, depth*CatRigSpec::sinElev - y*CatRigSpec::cosElev,
+                            depth*CatRigSpec::cosElev + y*CatRigSpec::sinElev};
+            addSphere(part[k], p, width * (1 - 0.935 * std::pow(t, 1.48)), std::nullopt);
+        }
+        spans.push_back({part[k], start, count - 1, 0});
+        furTips.at(tip++) = count - 1;
+    };
+    // Ease across the ear cross-section in profile rather than switching sides in one frame.
+    const auto across = CatRigSolver::projectRigYDown(hx);
+    const double facing = std::clamp(4 * (c*across.x + s*across.y), -1., 1.);
+    for (const auto& spec : earSpecs) {
+        const double side = spec.side;
+        headTuft(skull, side, -3.5, 4.4, 7.3, 4.7);
+        headTuft(skull, side, 4.3, 4.15, 5.95, 5.1);
+        const int ear = earStart[spec.partId - partEarL];
+        headTuft(ear + int(std::round(0.55 * (earSteps - 1))), side*facing, 0, 2.45, 3.9, -3.15);
+        headTuft(ear + int(std::round(0.73 * (earSteps - 1))), side*facing, 0, 2.8, 4.05, -3.25);
     }
 }
 
@@ -621,6 +691,26 @@ void RigWorkspace::evaluateSDF(double scale, int dirStep, const SolvedCatRig& ri
     const double y0 = gridY0;
     const double step = gridStep;
     const float* tailArr = partSDF[partTail].data();
+    if (rig.longHair) {
+        // Reuse the idle blur buffer for local sharpening. Overlapping tips
+        // use the strongest weight, not a second sharpening pass.
+        std::fill_n(blurTmp.begin(), total, 0.f);
+        for (int k : furTips) {
+            const int left = std::max(0, int((cx[k] - 7 - x0) / step));
+            const int right = std::min(gw - 1, int((cx[k] + 7 - x0) / step));
+            const int top = std::max(0, int((cy[k] - 7 - y0) / step));
+            const int bottom = std::min(gh - 1, int((cy[k] + 7 - y0) / step));
+            for (int row = top; row <= bottom; ++row) {
+                const double dy = y0 + row*step - cy[k];
+                for (int col = left; col <= right; ++col) {
+                    const double dx = x0 + col*step - cx[k];
+                    const double d = std::sqrt(dx*dx + dy*dy);
+                    auto& weight = blurTmp[row*gw + col];
+                    weight = std::max(weight, 0.81f * (1.f - float(smooth(2, 7, d))));
+                }
+            }
+        }
+    }
     int qIdx = 0;
     for (int row = 0; row < gh; ++row) {
         const double py = y0 + double(row) * step;
@@ -629,6 +719,9 @@ void RigWorkspace::evaluateSDF(double scale, int dirStep, const SolvedCatRig& ri
             const double dL = (px - tipL.x) * (px - tipL.x) + (py - tipL.y) * (py - tipL.y);
             const double dR = (px - tipR.x) * (px - tipR.x) + (py - tipR.y) * (py - tipR.y);
             const double dMin = std::min(dL, dR);
+            if (rig.longHair) {
+                mergedSDF[qIdx] += blurTmp[qIdx] * (sharpSDF[qIdx] - mergedSDF[qIdx]);
+            }
             if (dMin < 144.0) {
                 const float blend = float(smooth(4.0, 12.0, std::sqrt(dMin)));
                 mergedSDF[qIdx] = sharpSDF[qIdx] + (mergedSDF[qIdx] - sharpSDF[qIdx]) * blend;

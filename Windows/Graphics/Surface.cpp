@@ -113,13 +113,13 @@ void drawMarkings(Canvas& c,RigWorkspace& w,const SolvedCatRig& r,const CatPose&
     }
     for(double u:{2.5,4.7,6.9,9.1}){
         int i=int(u);auto a=r.tail[i],b=r.tail[i+1];
-        band(runs,w,ring(a.lerped(b,u-i),(b-a).normalized({0,1,0}),{0,sinElev,cosElev},SolvedCatRig::tailRadius(u),1.75),1.25,10,2,false);
+        band(runs,w,ring(a.lerped(b,u-i),(b-a).normalized({0,1,0}),{0,sinElev,cosElev},r.tailRadius(u),1.75),1.25,10,2,false);
     }
     paintBands(c,runs,color,profile);
     auto tip=projectRigYDown(r.tail.back());
     if(w.depthAt(tip.x,tip.y,1<<RigWorkspace::partTail)<tip.depth+1){
         auto cap=[&](double u,double width,Color ink){
-            int i=std::min(tailN-1,int(u));double rad=(SolvedCatRig::tailRadius(u)+.9)*width;
+            int i=std::min(tailN-1,int(u));double rad=(r.tailRadius(u)+.9)*width;
             c.ellipse(project(r.tail[i].lerped(r.tail[i+1],u-i)),rad,rad,ink);
         };
         feather(color,{mix(profile.core,1,.5),1},[&](double width,Color ink){cap(10.9,width,ink);});

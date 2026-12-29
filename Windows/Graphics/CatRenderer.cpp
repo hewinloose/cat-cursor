@@ -161,7 +161,7 @@ void drawCat(ID2D1RenderTarget* target,D2D1_RECT_F rect,const CatPose& raw,doubl
     c.transform(Matrix::Scale(float(s),float(s))*Matrix::Translation(float(x),float(y))*base);
     Bounds bounds{(rect.left-x)/s,(rect.top-y)/s,(rect.right-x)/s,(rect.bottom-y)/s};
     if(opt.showPlatform)platform(c,opt.platformActiveDirection);
-    auto rig=CatRigSolver::solve(pose);
+    auto rig=CatRigSolver::solve(pose,opt.coat);
     static thread_local auto scratch=std::make_unique<RigWorkspace>();auto& w=*scratch;
     w.buildEllipsoids(rig,pose,false);
     if(opt.showShadow)shadow(c,w,pose,hi);
