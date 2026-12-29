@@ -123,11 +123,11 @@ struct Pattern {
         return shade(.45+.5*y-.08*z);
     }
     Color sample(int part,int index,Vec3 p) const {
-        if(coat==CatCoat::tuxedo && part>=Rig::partTail)return base;
-        if(part>=Rig::partSkull)return head(p,part);
+        if(part>=Rig::partSkull)return coat==CatCoat::tuxedo?base:head(p,part);
         if(part==Rig::partBody)return body(p);
         if(part==Rig::partTail){
             double u=(index-tailStart)*tailStep;
+            if(coat==CatCoat::tuxedo)return blend(base,tuxedoWhite,ramp(.79,.88,u));
             if(coat==CatCoat::calico)return u<.3||u>.68?rgb(0x302d32):rgb(0xeb8836);
             if(coat==CatCoat::ragdoll)return blend(rgb(0xac8873),rgb(0x50372f),ramp(0,.86,u));
             if(coat==CatCoat::siamese)return blend(rgb(0x886355),rgb(0x382324),ramp(0,.55,u));
