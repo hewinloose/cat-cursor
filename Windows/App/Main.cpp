@@ -66,7 +66,7 @@ class Desktop {
     std::unique_ptr<Panel> panel;
     std::unique_ptr<PreferencesPopup> preferences;
     Clock::time_point last{},lastVolume{};
-    Point lastPointer{};
+    POINT dotCenter{};
     double dotScale=0;
     int dotStyle=0;
     CatBehaviorConfig config()const{return {settings.reactToVolume,settings.shake,settings.wheel,settings.rest};}
@@ -223,9 +223,12 @@ class Desktop {
         }
     }
     void input(HRAWINPUT handle){
-        if(paused||menuOpen||yarn.active())return;
+        if(paused||yarn.active())return;
         RAWINPUT raw{};UINT size=sizeof(raw);
         if(GetRawInputData(handle,RID_INPUT,&raw,&size,sizeof(RAWINPUTHEADER))==UINT(-1)||raw.header.dwType!=RIM_TYPEMOUSE)return;
+        // Move the marker on input, independently of the cat's animation timer.
+        if(settings.dot)pointerDot();
+        if(menuOpen)return;
         auto& m=raw.data.mouse;auto flags=m.usButtonFlags;
         if(flags&RI_MOUSE_LEFT_BUTTON_UP)release();
         if(!flags&&!left.down)return;
@@ -240,11 +243,14 @@ class Desktop {
         if(flags&RI_MOUSE_WHEEL)wheel.apply(brain,short(m.usButtonData),false);
         if(flags&RI_MOUSE_HWHEEL)wheel.apply(brain,short(m.usButtonData),true);
     }
-    void pointerDot(Point p){
+    void pointerDot(){
         if(!settings.dot){if(IsWindowVisible(dot))ShowWindow(dot,SW_HIDE);return;}
+        POINT center{};
+        if(!GetCursorPos(&center))return;
+        const int halfSize=int(ceil(17*screen.dpi));
         bool redraw=dotStyle!=settings.dot||dotScale!=screen.dpi;
         if(redraw){
-            dotScale=screen.dpi;dotStyle=settings.dot;int size=2*int(ceil(17*dotScale));
+            dotScale=screen.dpi;dotStyle=settings.dot;int size=2*halfSize;
             auto rt=dotImage.begin(size,size);Canvas c(rt);c.transform(D2D1::Matrix3x2F::Scale(float(dotScale),float(dotScale))*D2D1::Matrix3x2F::Translation(size*.5f,size*.5f));
             if(dotStyle==1){
                 c.ellipse({0,.8},7.8,7.8,rgb(0,.14));c.ellipse({},5.4,5.4,rgb(0x050505,.98));c.ring({},5.4,5.4,rgb(0xffffff,.98),2.6);
@@ -257,7 +263,15 @@ class Desktop {
             }
             dotImage.end();
         }
-        if(redraw||p!=lastPointer||!IsWindowVisible(dot))dotImage.present(dot,screen.physical(p));
+        if(redraw||!IsWindowVisible(dot)){
+            dotImage.present(dot,center);
+        }else{
+            if(center.x==dotCenter.x&&center.y==dotCenter.y)return;
+            // Reuse the layered bitmap; avoid copying pixels on every mouse packet.
+            if(!SetWindowPos(dot,nullptr,center.x-halfSize,center.y-halfSize,0,0,
+                             SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE))return;
+        }
+        dotCenter=center;
     }
     void keepLayersOnTop(){
         if(!IsWindowVisible(overlay))return;
@@ -294,9 +308,8 @@ class Desktop {
         drawCat(rt,D2D1::RectF(0,0,float(size),float(size)),frame.pose,frame.yaw,ppu()*screen.dpi,{coat});
         catImage.end();catImage.present(overlay,screen.physical(frame.position));
         if(yarn.active())yarn.draw(ppu()*screen.dpi,frame.yarnOffsetX*screen.dpi);
-        else pointerDot(p);
+        else pointerDot(); // Resample after rendering, also covering non-raw cursor moves.
         keepLayersOnTop();
-        lastPointer=p;
     }
     static LRESULT CALLBACK proc(HWND wnd,UINT msg,WPARAM wp,LPARAM lp){
         if(msg==WM_NCCREATE)SetWindowLongPtrW(wnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams));
