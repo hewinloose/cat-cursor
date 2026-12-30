@@ -275,15 +275,19 @@ class Desktop {
     }
     void keepLayersOnTop(){
         if(!IsWindowVisible(overlay))return;
-        // Yarn replaces the pointer dot while playing. Both belong above the cat.
+        // Only the black-and-white dot sits behind the cat; laser and yarn stay in front.
         const HWND marker=yarn.active()?yarn.hwnd():dot;
-        const bool showMarker=IsWindowVisible(marker);
-        const HWND front=showMarker?marker:overlay;
-        if(!GetWindow(front,GW_HWNDPREV)&&(!showMarker||GetWindow(marker,GW_HWNDNEXT)==overlay))return;
+        const bool markerInFront=yarn.active()||settings.dot==2;
+        HWND front=overlay,back=nullptr;
+        if(IsWindowVisible(marker)){
+            front=markerInFront?marker:overlay;
+            back=markerInFront?overlay:marker;
+        }
+        if(!GetWindow(front,GW_HWNDPREV)&&(!back||GetWindow(front,GW_HWNDNEXT)==back))return;
         // Shell menus and other topmost windows can move ahead of an already topmost layer.
         constexpr UINT flags=SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE;
         SetWindowPos(front,HWND_TOPMOST,0,0,0,0,flags);
-        if(showMarker)SetWindowPos(overlay,marker,0,0,0,0,flags);
+        if(back)SetWindowPos(back,front,0,0,0,0,flags);
     }
     void tick(){
         if(paused)return;
