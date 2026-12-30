@@ -1,4 +1,5 @@
 #include "../App/DesktopInput.h"
+#include "../App/PreviewTimeline.h"
 #include "../Core/CatStateMachine.h"
 #include "../Graphics/RigWorkspace.h"
 #include <algorithm>
@@ -11,6 +12,34 @@ constexpr double dt=1./60;
 static bool near(double a,double b){return std::abs(a-b)<1e-6;}
 static bool has(const CatFrameSnapshot& snap,CatSoundCue::Kind cue){
     return std::any_of(snap.soundCues.begin(),snap.soundCues.end(),[cue](auto c){return c.kind==cue;});
+}
+static void checkPreviewTimeline(){
+    PreviewTimeline preview;
+    preview.advance(C::idle,dt);
+    assert(preview.frame(C::idle)==0);
+    assert(near(preview.progress(C::idle),1./240));
+
+    PreviewTimeline paw;
+    paw.advance(C::leftPaw,.42);
+    assert(paw.frame(C::leftPaw)==15&&near(paw.progress(C::leftPaw),1));
+    paw.advance(C::leftPaw,.59);
+    assert(near(paw.progress(C::leftPaw),1));
+    paw.advance(C::leftPaw,.031);
+    assert(near(paw.progress(C::leftPaw),.05)&&paw.frame(C::leftPaw)==1);
+
+    assert(near(PreviewTimeline::frameProgress(C::walk,15),15./16));
+    assert(near(PreviewTimeline::frameProgress(C::leftPaw,15),1));
+    for(int i=0;i<=int(C::roll);++i){
+        const C clip=C(i);
+        for(int f=0;f<frameCount(clip);++f){
+            preview.seek(clip,f);
+            assert(preview.frame(clip)==f);
+            assert(near(preview.progress(clip),PreviewTimeline::frameProgress(clip,f)));
+        }
+    }
+    preview.seek(C::idle,31);
+    preview.advance(C::idle,.125);
+    assert(preview.frame(C::idle)==0&&near(preview.progress(C::idle),0));
 }
 static void checkYarnPaws(){
     for(double scale:{27.6,46.,73.6})for(int hz:{30,60,120}){
@@ -552,6 +581,7 @@ static void checkTailShapes(){
     }
 }
 int main(){
+    checkPreviewTimeline();
     auto ws=std::make_unique<RigWorkspace>();int frames=0;
     checkTailShapes();
     for(int i=0;i<17;i++){

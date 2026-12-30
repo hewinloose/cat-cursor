@@ -11,6 +11,7 @@
 // through ~Panel().
 #include "Panel.h"
 #include "DesktopInput.h"
+#include "PreviewTimeline.h"
 
 #include "../Core/CatAnimations.h"
 
@@ -232,8 +233,7 @@ struct Panel::Impl {
     int mode_ = 0; // 0 Mechanism, 1 Sprite sheet, 2 Playground
     int selectedClip_ = 0;
     bool playing_ = true;
-    double frameFloat_ = 0;
-    double clock_ = 0;
+    PreviewTimeline timeline_;
     int speedIndex_ = 2;
     bool showBones_ = false;
     double yaw_ = -pi / 4;
@@ -852,12 +852,8 @@ struct Panel::Impl {
         bool dirty = std::exchange(sandboxDirty_, false);
         if (mode_ == 0 && playing_) {
             CatClip clip = static_cast<CatClip>(selectedClip_);
-            const int frames = frameCount(clip);
-            const double fps = frames / std::max(0.1, duration(clip));
             const double speed = kSpeeds[clampInt(speedIndex_, 0, 2)];
-            frameFloat_ += fps * speed * dt;
-            if (frames > 0 && frameFloat_ >= frames) frameFloat_ = std::fmod(frameFloat_, static_cast<double>(frames));
-            clock_ += dt * speed;
+            timeline_.advance(clip, dt * speed);
             dirty = true;
         }
         if (mode_ == 2 && !yarnDragging_ && yarnInit_ && (yarnVX_ || yarnVY_)) {
@@ -1334,10 +1330,8 @@ struct Panel::Impl {
         drawCard(preview_);
         CatClip clip = static_cast<CatClip>(selectedClip_);
         const int frames = frameCount(clip);
-        const int frame = ((static_cast<int>(std::floor(frameFloat_)) % frames) + frames) % frames;
-        const double progress = loops(clip) ? (frames > 0 ? static_cast<double>(frame) / frames : 0.0)
-                                            : (frames > 1 ? static_cast<double>(frame) / (frames - 1) : 0.0);
-        CatPose pose = CatAnimations::evaluate(clip, progress, yaw_, clock_);
+        const int frame = timeline_.frame(clip);
+        CatPose pose = CatAnimations::evaluate(clip, timeline_.progress(clip), yaw_);
         RenderOptions opts{};
         opts.coat = static_cast<CatCoat>(settings_.coat);
         opts.showBones = showBones_;
@@ -1432,13 +1426,12 @@ struct Panel::Impl {
             drawText(clipNames[sheetClip_], fHeading_, R{sheetHeader_.x, sheetHeader_.y, sheetHeader_.w - 100, sheetHeader_.h}, bInk_, DWRITE_TEXT_ALIGNMENT_LEADING);
             drawPill(sheetBack_, L"全部动作", false, hover_ == HitSheetBack, fPill_, fPillBold_);
             pushClip(sheetView_);
-            const int count = frameCount(clip);
             for (const SheetCell& cell : sheetCells_) {
                 const R& r = cell.rect;
                 fillRound(r, 12, bCell_);
                 strokeRound(r, 12, bLine_, 1.0f);
                 R catRect{r.x + 6, r.y + 6, r.w - 12, r.h - 28};
-                const double p = count > 1 ? static_cast<double>(cell.frame) / (count - 1) : 0.0;
+                const double p = PreviewTimeline::frameProgress(clip, cell.frame);
                 const double yaw = -pi / 4;
                 CatPose pose = CatAnimations::evaluate(clip, p, yaw, 0.0);
                 RenderOptions opts{};
@@ -1529,7 +1522,7 @@ struct Panel::Impl {
     void selectClip(int index) {
         if (index < 0 || index > 16) return;
         selectedClip_ = index;
-        frameFloat_ = 0;
+        timeline_.seek(static_cast<CatClip>(index), 0);
         playing_ = true;
         switch (static_cast<CatClip>(index)) {
         case CatClip::meow: previewSound_({CatSoundCue::meow, 1.0}); break;
@@ -1544,9 +1537,9 @@ struct Panel::Impl {
         CatClip clip = static_cast<CatClip>(selectedClip_);
         const int frames = frameCount(clip);
         if (frames <= 0) return;
-        const int cur = ((static_cast<int>(std::floor(frameFloat_)) % frames) + frames) % frames;
+        const int cur = timeline_.frame(clip);
         const int next = ((cur + delta) % frames + frames) % frames;
-        frameFloat_ = next;
+        timeline_.seek(clip, next);
         playing_ = false;
         if (stage_) InvalidateRect(stage_, nullptr, FALSE);
     }
@@ -1558,7 +1551,7 @@ struct Panel::Impl {
         float t = timelineX2_ > timelineX1_ ? (lx - timelineX1_) / (timelineX2_ - timelineX1_) : 0.0f;
         t = std::clamp(t, 0.0f, 1.0f);
         int frame = clampInt(static_cast<int>(std::lround(t * (frames - 1))), 0, frames - 1);
-        frameFloat_ = frame;
+        timeline_.seek(clip, frame);
         playing_ = false;
         if (stage_) InvalidateRect(stage_, nullptr, FALSE);
     }
@@ -1690,7 +1683,7 @@ struct Panel::Impl {
                 const int frame = hit - HitSheetFrameBase;
                 const int clipIndex = sheetClip_ >= 0 ? sheetClip_ : 0;
                 selectedClip_ = clipIndex;
-                frameFloat_ = frame;
+                timeline_.seek(static_cast<CatClip>(clipIndex), frame);
                 playing_ = false;
                 sheetClip_ = -1;
                 scrollY_ = 0;
