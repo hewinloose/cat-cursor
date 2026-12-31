@@ -55,7 +55,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\Windows\build.ps1
 .\build\windows\CatCursor.exe --settings
 ```
 
-构建时会运行核心测试、渲染检查和 `Windows\Tests\PreferencesTests.cpp` 偏好设置/更新测试，导出 `preview.png`、`ear-views.png` 和 `coats.png`（12 列毛色，六种动作或视角），检查 14 处耳根、礼服猫白胸和白爪的遮挡、三款新增花纹以及 14 个内嵌 MP3 的解码。只需分发 `build\windows\CatCursor.exe`，其中包含图标、版本资源、音效和 MIT 许可证。可传入 `-Version` 指定版本（默认 `1.0.8`，格式 `X.Y.Z`，会同步到临时生成的 `CatCursorVersion.h`、版本资源和 manifest），也可传入 `-OutputDirectory` 选择另一输出目录。
+构建时会运行核心测试、渲染检查和 `Windows\Tests\PreferencesTests.cpp` 偏好设置/更新测试，导出 `preview.png`、`ear-views.png` 和 `coats.png`（12 列毛色，六种动作或视角），检查 14 处耳根、礼服猫白胸和白爪的遮挡、三款新增花纹以及 14 个内嵌 MP3 的解码。只需分发 `build\windows\CatCursor.exe`，其中包含图标、版本资源、音效和 MIT 许可证。可传入 `-Version` 指定版本（默认 `1.0.9`，格式 `X.Y.Z`，会同步到临时生成的 `CatCursorVersion.h`、版本资源和 manifest），也可传入 `-OutputDirectory` 选择另一输出目录。
 
 ```powershell
 .\build\windows\CatCursor.exe --render-qa-sheet preview.png
